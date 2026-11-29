@@ -363,15 +363,18 @@ final class SafeFileReader implements Countable
             $stat = fstat($file);
             if ($stat === false) {
                 fclose($file);
+
                 throw new FileAccessException("Cannot determine size of file: {$this->filename}");
             }
             $this->file = $file;
             $this->fileSize = $stat['size'];
+
             try {
                 $this->applyLock();
             } catch (\Throwable $exception) {
                 fclose($file);
                 unset($this->file);
+
                 throw $exception;
             }
             $this->resetPosition();

@@ -77,6 +77,8 @@ Dependencies between batches may require prioritizing security/stream fixes befo
 | Batch | Evidence | Result |
 |---|---|---|
 | B00 | main tree and targeted source reads; run 46227166021 jobs; feedback and principles | Baseline established; no implementation/QA closure |
-| B01 | Bounded physical line count; native single-stream reader/writer CSV and mixed I/O; regression cases for blank/empty/multiline/locked remote staging | Implementation submitted; hosted QA pending |
+| B01 | Bounded physical line count; native single-stream reader/writer CSV and mixed I/O; regression cases for blank/empty/multiline/locked remote staging | Functional Pest passed on PHP 8.4 lowest and PHP 8.6 stable (run 46287942577); Pint/Rector correction submitted in B01-QA; final gate pending |
 
 Implementation is underway; no gate is marked passed before hosted evidence. Final release is conditional on secure supported SFTP and Pathwise-owned acceptance, or explicit disposition of external blockers under the approved release plan.
+
+- B01-QA: hosted run [46287942577](https://github.com/infocyph/Pathwise/actions/runs/46287942577) reported passing Pest, with Pint blank-line and Rector redundant null initialization findings. Corrected both without altering assertions or gate configuration. Awaiting rerun.

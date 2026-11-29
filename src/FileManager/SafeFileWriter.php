@@ -30,7 +30,7 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
     private bool $cleanupLocalWorkingPath = false;
 
     /** @var resource|null */
-    private $file = null;
+    private $file;
 
     private ?int $heldLockType = null;
 
