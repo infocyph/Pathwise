@@ -11,76 +11,9 @@ use SimpleXMLElement;
 trait SafeFileWriterWriteConcern
 {
     /**
-     * @param list<mixed> $params
+     * @return resource
+     * @throws FileAccessException
      */
-    private function optionalBoolParam(array $params, int $index, bool $default): bool
-    {
-        $value = $this->optionalParamValue($params, $index, $default);
-        if (!is_bool($value)) {
-            throw new FileAccessException("Expected bool parameter at index {$index}.");
-        }
-
-        return $value;
-    }
-
-    /**
-     * @param list<mixed> $params
-     */
-    private function optionalParamValue(array $params, int $index, mixed $default): mixed
-    {
-        return $params[$index] ?? $default;
-    }
-
-    /**
-     * @param list<mixed> $params
-     */
-    private function optionalStringParam(array $params, int $index, string $default): string
-    {
-        $value = $this->optionalParamValue($params, $index, $default);
-        if (!is_string($value)) {
-            throw new FileAccessException("Expected string parameter at index {$index}.");
-        }
-
-        return $value;
-    }
-
-    /**
-     * @param list<mixed> $params
-     * @return array<int|string, mixed>
-     */
-    private function requireArrayParam(array $params, int $index, string $type): array
-    {
-        $value = $params[$index] ?? null;
-        if (!is_array($value)) {
-            throw new FileAccessException("Write type '{$type}' expects array parameter at index {$index}.");
-        }
-
-        return $value;
-    }
-
-    /**
-     * @param list<mixed> $params
-     * @return array<int, string|int|float|bool|null>
-     */
-    private function requireCsvRowParam(array $params, int $index, string $type): array
-    {
-        $value = $this->requireArrayParam($params, $index, $type);
-        $row = [];
-        foreach ($value as $column) {
-            if (!is_string($column) && !is_int($column) && !is_float($column) && !is_bool($column) && $column !== null) {
-                throw new FileAccessException("Write type '{$type}' expects scalar CSV values.");
-            }
-            if (is_float($column) && !is_finite($column)) {
-                throw new FileAccessException("Write type '{$type}' expects finite CSV values.");
-            }
-
-            $row[] = $column;
-        }
-
-        return $row;
-    }
-
-    /** @return resource */
     private function requireFileHandle()
     {
         if (!is_resource($this->file)) {
@@ -88,60 +21,6 @@ trait SafeFileWriterWriteConcern
         }
 
         return $this->file;
-    }
-
-    /**
-     * @param list<mixed> $params
-     * @return array<int, string|int|float|bool|null>
-     */
-    private function requireFixedWidthDataParam(array $params, int $index, string $type): array
-    {
-        return $this->requireCsvRowParam($params, $index, $type);
-    }
-
-    /**
-     * @param list<mixed> $params
-     */
-    private function requireStringParam(array $params, int $index, string $type): string
-    {
-        $value = $params[$index] ?? null;
-        if (!is_string($value)) {
-            throw new FileAccessException("Write type '{$type}' expects string parameter at index {$index}.");
-        }
-
-        return $value;
-    }
-
-    /**
-     * @param list<mixed> $params
-     * @return array<int, int>
-     */
-    private function requireWidthsParam(array $params, int $index, string $type): array
-    {
-        $value = $this->requireArrayParam($params, $index, $type);
-        $widths = [];
-        foreach ($value as $width) {
-            if (!is_int($width)) {
-                throw new FileAccessException("Write type '{$type}' expects integer widths.");
-            }
-
-            $widths[] = $width;
-        }
-
-        return $widths;
-    }
-
-    /**
-     * @param list<mixed> $params
-     */
-    private function requireXmlParam(array $params, int $index, string $type): SimpleXMLElement
-    {
-        $value = $params[$index] ?? null;
-        if (!$value instanceof SimpleXMLElement) {
-            throw new FileAccessException("Write type '{$type}' expects SimpleXMLElement at index {$index}.");
-        }
-
-        return $value;
     }
 
     /**
@@ -256,6 +135,7 @@ trait SafeFileWriterWriteConcern
         return $this->writeJsonEncodedLine($data, $prettyPrint);
     }
 
+    /** @throws FileAccessException */
     private function writeJsonEncodedLine(mixed $data, bool $prettyPrint): int|false
     {
         $jsonOptions = JSON_THROW_ON_ERROR | ($prettyPrint ? JSON_PRETTY_PRINT : 0);
@@ -313,9 +193,13 @@ trait SafeFileWriterWriteConcern
      * @param string $content The content to be checked and potentially written.
      * @param string $pattern The regex pattern to match against the content.
      * @return int|false The number of bytes written, or false on failure.
+     * @throws FileAccessException
      */
     private function writeMatchingLineData(string $content, string $pattern): int|false
     {
+        if ($pattern === '') {
+            throw new FileAccessException('Invalid regular-expression pattern.');
+        }
         set_error_handler(static fn(): bool => true);
 
         try {
@@ -344,6 +228,7 @@ trait SafeFileWriterWriteConcern
      *
      * @param mixed $data The data to serialize and write.
      * @return int|false The number of bytes written, or false on failure.
+     * @throws FileAccessException
      */
     private function writeSerializedData(mixed $data): int|false
     {
@@ -368,6 +253,7 @@ trait SafeFileWriterWriteConcern
      *
      * @param SimpleXMLElement $element The XML element to write.
      * @return int|false The number of bytes written, or false on failure.
+     * @throws FileAccessException
      */
     private function writeXmlData(SimpleXMLElement $element): int|false
     {

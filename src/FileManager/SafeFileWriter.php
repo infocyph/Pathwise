@@ -85,6 +85,7 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      *
      * @return string A descriptive string of the SafeFileWriter object.
      */
+    #[\Override]
     public function __toString(): string
     {
         return sprintf(
@@ -124,6 +125,7 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      *
      * @return int The total number of write operations performed.
      */
+    #[\Override]
     public function count(): int
     {
         return $this->writeCount;
@@ -227,6 +229,7 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      *
      * @return array<string, mixed> The associative array to be JSON serialized.
      */
+    #[\Override]
     public function jsonSerialize(): array
     {
         return [
@@ -276,6 +279,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      */
     public function truncate(int $size = 0): void
     {
+        if ($size < 0) {
+            throw new \ValueError('File size must be non-negative.');
+        }
         $this->initiate($this->append ? 'a' : 'w');
         if (!ftruncate($this->requireFileHandle(), $size)) {
             throw new FileAccessException("Unable to truncate file: {$this->filename}");
@@ -461,9 +467,10 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
             return;
         }
 
+        $temporary = $this->atomicTempFilePath;
         $operation = $this->writeInitialized
-            ? fn(): bool => rename($this->atomicTempFilePath, $this->filename)
-            : fn(): bool => unlink($this->atomicTempFilePath);
+            ? fn(): bool => rename($temporary, $this->filename)
+            : static fn(): bool => unlink($temporary);
         if (!$this->runSilently($operation)) {
             throw new FileAccessException("Failed to atomically replace {$this->filename}");
         }

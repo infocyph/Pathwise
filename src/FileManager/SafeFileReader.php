@@ -22,16 +22,12 @@ final class SafeFileReader implements Countable
 
     private int $count = 0;
 
-    /** @var resource */
+    /** @var resource|null */
     private $file;
-
-    private int $fileSize;
 
     private bool $isLocked = false;
 
     private ?string $localWorkingPath = null;
-
-    private int $position = 0;
 
     /**
      * Initializes the SafeFileReader.
@@ -40,6 +36,7 @@ final class SafeFileReader implements Countable
      * @param string $mode The file mode to open the file with. Defaults to 'r'.
      * @param int|null $lockType Optional LOCK_SH or LOCK_EX. Adapter-backed files are
      *                           locked only on their localized working copy.
+     * @throws \InvalidArgumentException
      */
     public function __construct(
         private readonly string $filename,
@@ -61,7 +58,7 @@ final class SafeFileReader implements Countable
     public function __destruct()
     {
         $this->releaseLock();
-        if (isset($this->file) && is_resource($this->file)) {
+        if (is_resource($this->file)) {
             fclose($this->file);
         }
         if ($this->cleanupLocalWorkingPath && is_string($this->localWorkingPath) && is_file($this->localWorkingPath)) {
@@ -69,23 +66,27 @@ final class SafeFileReader implements Countable
         }
     }
 
-    /** @return Generator<int, string> */
+    /**
+     * @return Generator<int, string>
+     * @throws FileAccessException
+     */
     public function characters(): Generator
     {
-        $this->prepareRead();
-
-        return $this->characterIterator();
+        return $this->characterIterator($this->prepareRead());
     }
 
-    /** @return Generator<int, string> */
+    /**
+     * @return Generator<int, string>
+     * @throws \InvalidArgumentException
+     * @throws FileAccessException
+     */
     public function chunks(int $bytes = 65_536): Generator
     {
         if ($bytes < 1) {
             throw new \InvalidArgumentException('Chunk size must be positive.');
         }
-        $this->prepareRead();
 
-        return $this->binaryIterator($bytes);
+        return $this->binaryIterator($this->prepareRead(), $bytes);
     }
 
     /**
@@ -93,74 +94,90 @@ final class SafeFileReader implements Countable
      *
      * @return int The total number of elements read from the file.
      */
+    #[\Override]
     public function count(): int
     {
         return $this->count;
     }
 
-    /** @return Generator<int, list<string|null>> */
+    /**
+     * @return Generator<int, list<string|null>>
+     * @throws FileAccessException
+     */
     public function csv(string $separator = ',', string $enclosure = '"', string $escape = '\\'): Generator
     {
-        $this->prepareRead();
-
-        return $this->csvIterator($separator, $enclosure, $escape);
+        return $this->csvIterator($this->prepareRead(), $separator, $enclosure, $escape);
     }
 
-    /** @param list<int> $widths @return Generator<int, list<string>> */
+    /**
+     * @param list<int> $widths
+     * @return Generator<int, list<string>>
+     * @throws \InvalidArgumentException
+     * @throws FileAccessException
+     */
     public function fixedWidth(array $widths): Generator
     {
-        $this->prepareRead();
+        $file = $this->prepareRead();
 
-        return $this->fixedWidthIterator($this->validateWidths($widths));
+        return $this->fixedWidthIterator($file, $this->validateWidths($widths));
     }
 
-    /** @return Generator<int, mixed> */
+    /**
+     * @return Generator<int, mixed>
+     * @throws FileAccessException
+     */
     public function jsonArray(): Generator
     {
-        $this->prepareRead();
-
-        return $this->jsonArrayIteratorWithHandling();
+        return $this->jsonArrayIteratorWithHandling($this->prepareRead());
     }
 
-    /** @return Generator<int, mixed> */
+    /**
+     * @return Generator<int, mixed>
+     * @throws FileAccessException
+     */
     public function jsonLines(): Generator
     {
-        $this->prepareRead();
-
-        return $this->jsonIteratorWithHandling();
+        return $this->jsonIteratorWithHandling($this->prepareRead());
     }
 
-    /** @return Generator<int, string> */
+    /**
+     * @return Generator<int, string>
+     * @throws FileAccessException
+     */
     public function lines(): Generator
     {
-        $this->prepareRead();
-
-        return $this->lineIterator();
+        return $this->lineIterator($this->prepareRead());
     }
 
-    /** @return Generator<int, string> */
+    /**
+     * @return Generator<int, string>
+     * @throws \InvalidArgumentException
+     * @throws FileAccessException
+     */
     public function matchingLines(string $pattern): Generator
     {
         if ($pattern === '') {
             throw new \InvalidArgumentException('A regular-expression pattern is required.');
         }
-        $this->prepareRead();
-
+        $file = $this->prepareRead();
         $this->validatePattern($pattern);
 
-        return $this->matchingLineIterator($pattern);
+        return $this->matchingLineIterator($file, $pattern);
     }
 
-    /** @return Generator<int, list<string>> */
+    /**
+     * @return Generator<int, list<string>>
+     * @throws \InvalidArgumentException
+     * @throws FileAccessException
+     */
     public function regexMatches(string $pattern): Generator
     {
         if ($pattern === '') {
             throw new \InvalidArgumentException('A regular-expression pattern is required.');
         }
         $this->validatePattern($pattern);
-        $this->prepareRead();
 
-        return $this->regexIterator($pattern);
+        return $this->regexIterator($this->prepareRead(), $pattern);
     }
 
     /**
@@ -171,21 +188,27 @@ final class SafeFileReader implements Countable
      */
     public function releaseLock(): void
     {
-        if ($this->isLocked && isset($this->file)) {
+        if ($this->isLocked && is_resource($this->file)) {
             flock($this->file, LOCK_UN);
             $this->isLocked = false;
         }
     }
 
-    /** @return Generator<int, mixed> */
+    /**
+     * @return Generator<int, mixed>
+     * @throws FileAccessException
+     */
     public function serializedValues(): Generator
     {
-        $this->prepareRead();
-
-        return $this->serializedIterator();
+        return $this->serializedIterator($this->prepareRead());
     }
 
-    /** @return Generator<int, SimpleXMLElement> */
+    /**
+     * @return Generator<int, SimpleXMLElement>
+     * @throws MissingExtensionException
+     * @throws \InvalidArgumentException
+     * @throws FileAccessException
+     */
     public function xmlElements(string $element): Generator
     {
         if (!extension_loaded('xmlreader')) {
@@ -203,51 +226,28 @@ final class SafeFileReader implements Countable
     }
 
     /**
-     * Applies a lock to the file.
-     *
-     * This method attempts to acquire a lock on the file, using an exclusive
-     * lock if specified, or a shared lock otherwise. If the file is already
-     * locked, it releases the current lock before attempting to apply a new one.
-     *
-     * @throws FileAccessException If the file cannot be locked.
-     */
-    private function applyLock(): void
-    {
-        if ($this->isLocked) {
-            $this->releaseLock();
-        }
-        if ($this->lockType === null) {
-            return;
-        }
-        $operation = $this->lockType === LOCK_EX ? LOCK_EX : LOCK_SH;
-        if (!flock($this->file, $operation)) {
-            throw new FileAccessException("Unable to lock file at path: {$this->filename}");
-        }
-        $this->isLocked = true;
-    }
-
-    /**
      * Reads the file in binary chunks of a specified size.
      *
      * This method reads the file in binary mode, yielding chunks of data
      * of the specified byte size until the end of the file is reached.
-     * The position and count are incremented for each binary chunk read.
+     * The count is incremented for each binary chunk read.
      *
-     * @param int $bytes The number of bytes to read in each chunk. Defaults to 1024.
+     * @param positive-int $bytes The number of bytes to read in each chunk. Defaults to 65536.
+     * @param resource $file
      * @return Generator Yields binary data chunks from the file.
+     * @throws FileAccessException
      */
-    private function binaryIterator(int $bytes = 65_536): Generator
+    private function binaryIterator($file, int $bytes = 65_536): Generator
     {
         while (true) {
-            $chunk = fread($this->file, $bytes);
-            if ($chunk === false || ($chunk === '' && !feof($this->file))) {
+            $chunk = fread($file, $bytes);
+            if ($chunk === false || ($chunk === '' && !feof($file))) {
                 throw new FileAccessException('Unable to read binary input.');
             }
             if ($chunk === '') {
                 break;
             }
             yield $chunk;
-            $this->position++;
             $this->count++;
         }
     }
@@ -257,15 +257,15 @@ final class SafeFileReader implements Countable
      *
      * This function reads the file one character at a time, yielding each character.
      * The iteration is terminated when the end of the file is reached.
-     * The position and count are incremented for each character read.
+     * The count is incremented for each character read.
      *
+     * @param resource $file
      * @return Generator Yields each character from the file.
      */
-    private function characterIterator(): Generator
+    private function characterIterator($file): Generator
     {
-        while (($character = fgetc($this->file)) !== false) {
+        while (($character = fgetc($file)) !== false) {
             yield $character;
-            $this->position++;
             $this->count++;
         }
     }
@@ -275,25 +275,27 @@ final class SafeFileReader implements Countable
      *
      * The iterator is terminated when the end of the file is reached.
      *
-     * The position and count are incremented each time a line is read.
+     * The count is incremented each time a line is read.
      *
      * @param string $separator The character used to separate fields. Defaults to ','.
      * @param string $enclosure The character used to enclose fields. Defaults to '"'.
      * @param string $escape The character used to escape special characters. Defaults to '\\'.
+     * @param resource $file
      * @return Generator An iterator over the CSV lines from the file.
+     * @throws FileAccessException
      */
-    private function csvIterator(string $separator = ',', string $enclosure = '"', string $escape = '\\'): Generator
+    private function csvIterator($file, string $separator = ',', string $enclosure = '"', string $escape = '\\'): Generator
     {
-        while (($csvLine = fgetcsv($this->file, null, $separator, $enclosure, $escape)) !== false) {
+        while (($csvLine = fgetcsv($file, null, $separator, $enclosure, $escape)) !== false) {
             yield $csvLine;
-            $this->position++;
             $this->count++;
         }
-        if (!feof($this->file)) {
+        if (!feof($file)) {
             throw new FileAccessException('Unable to read CSV input.');
         }
     }
 
+    /** @throws FileAccessException */
     private function deserializeValue(string $serializedLine): mixed
     {
         $result = unserialize($serializedLine, ['allowed_classes' => false]);
@@ -317,11 +319,13 @@ final class SafeFileReader implements Countable
      * The fields are extracted from each line using substr(), and are yielded as an array.
      *
      * @param list<int> $widths An array of positive integers, each specifying the width of a field.
+     * @param resource $file
      * @return Generator Yields an array of fields for each line of the file.
+     * @throws FileAccessException
      */
-    private function fixedWidthIterator(array $widths): Generator
+    private function fixedWidthIterator($file, array $widths): Generator
     {
-        while (($line = fgets($this->file)) !== false) {
+        while (($line = fgets($file)) !== false) {
             $fields = [];
             $offset = 0;
             foreach ($widths as $width) {
@@ -329,56 +333,44 @@ final class SafeFileReader implements Countable
                 $offset += $width;
             }
             yield $fields;
-            $this->position++;
             $this->count++;
         }
-        if (!feof($this->file)) {
+        if (!feof($file)) {
             throw new FileAccessException('Unable to read fixed-width input.');
         }
     }
 
     /**
-     * Initializes the internal state of the SafeFileReader.
-     *
-     * This method is called internally whenever a file operation is requested.
-     * It checks if the internal state has already been initialized, and if not,
-     * initializes it. It checks if the file is readable, creates a new
-     * file stream, sets the file size and applies the lock.
-     * It resets the position after that.
-     *
-     * @throws FileAccessException If the file is not accessible.
+     * @return resource
+     * @throws FileAccessException
      */
-    private function initiate(): void
+    private function initiate()
     {
-        if (!isset($this->file)) {
-            $workingPath = $this->resolveReadablePath();
-            if (!is_readable($workingPath)) {
-                throw new FileAccessException("Cannot access file at path: {$this->filename}");
-            }
-
-            $file = fopen($workingPath, $this->mode);
-            if ($file === false) {
-                throw new FileAccessException("Cannot open file at path: {$this->filename}");
-            }
-            $stat = fstat($file);
-            if ($stat === false) {
-                fclose($file);
-
-                throw new FileAccessException("Cannot determine size of file: {$this->filename}");
-            }
-            $this->file = $file;
-            $this->fileSize = $stat['size'];
-
-            try {
-                $this->applyLock();
-            } catch (\Throwable $exception) {
-                fclose($file);
-                unset($this->file);
-
-                throw $exception;
-            }
-            $this->resetPosition();
+        if (is_resource($this->file)) {
+            return $this->file;
         }
+        $workingPath = $this->resolveReadablePath();
+        if (!is_readable($workingPath)) {
+            throw new FileAccessException("Cannot access file at path: {$this->filename}");
+        }
+        $file = fopen($workingPath, $this->mode);
+        if ($file === false) {
+            throw new FileAccessException("Cannot open file at path: {$this->filename}");
+        }
+
+        try {
+            if ($this->lockType !== null && !flock($file, $this->lockType)) {
+                throw new FileAccessException("Unable to lock file at path: {$this->filename}");
+            }
+            $this->isLocked = $this->lockType !== null;
+            $this->file = $file;
+        } finally {
+            if ($this->file === null) {
+                fclose($file);
+            }
+        }
+
+        return $file;
     }
 
     /**
@@ -388,12 +380,13 @@ final class SafeFileReader implements Countable
      * and yields each element. If the JSON decoding fails or the decoded value is not
      * an array, an exception is thrown.
      *
+     * @param resource $file
      * @return Generator Yields each element of the JSON array.
      * @throws FileAccessException If decoding the JSON array fails.
      */
-    private function jsonArrayIteratorWithHandling(): Generator
+    private function jsonArrayIteratorWithHandling($file): Generator
     {
-        $jsonContent = $this->fileSize === 0 ? '' : fread($this->file, $this->fileSize);
+        $jsonContent = stream_get_contents($file);
         if (!is_string($jsonContent)) {
             throw new FileAccessException('JSON array decoding error: failed to read file content.');
         }
@@ -408,7 +401,6 @@ final class SafeFileReader implements Countable
         }
         foreach ($jsonArray as $element) {
             yield $element;
-            $this->position++;
             $this->count++;
         }
     }
@@ -418,15 +410,16 @@ final class SafeFileReader implements Countable
      *
      * This function reads the file line by line, trims each line, and attempts to decode
      * it as a JSON object. If the JSON decoding fails, an exception is thrown.
-     * Successfully decoded JSON objects are yielded one by one. The position and count
-     * are incremented for each valid JSON line.
+     * Successfully decoded JSON objects are yielded one by one. The count
+     * is incremented for each valid JSON line.
      *
+     * @param resource $file
      * @return Generator Yields decoded JSON objects from each line of the file.
      * @throws FileAccessException If JSON decoding fails for any line.
      */
-    private function jsonIteratorWithHandling(): Generator
+    private function jsonIteratorWithHandling($file): Generator
     {
-        while (($rawLine = fgets($this->file)) !== false) {
+        while (($rawLine = fgets($file)) !== false) {
             $line = trim($rawLine);
             if ($line !== '') {
                 try {
@@ -435,7 +428,6 @@ final class SafeFileReader implements Countable
                     throw new FileAccessException('JSON decoding error: ' . $exception->getMessage(), 0, $exception);
                 }
                 yield $decoded;
-                $this->position++;
                 $this->count++;
             }
         }
@@ -445,40 +437,47 @@ final class SafeFileReader implements Countable
      * Iterates over the file line by line.
      *
      * This function reads the file one line at a time, yielding each line.
-     * It continues until the end of the file is reached. The position and
-     * count are incremented for each line read. If the last line is empty
-     * and the end of the file is reached, the iteration is terminated.
+     * It continues until the end of the file is reached. The count is incremented for each line read.
      *
+     * @param resource $file
      * @return Generator Yields each line from the file.
      */
-    private function lineIterator(): Generator
+    private function lineIterator($file): Generator
     {
-        while (($line = fgets($this->file)) !== false) {
+        while (($line = fgets($file)) !== false) {
             yield $line;
-            $this->position++;
             $this->count++;
         }
     }
 
-    /** @return Generator<int, string> */
-    private function matchingLineIterator(string $pattern): Generator
+    /**
+     * @param resource $file
+     * @param non-empty-string $pattern
+     * @return Generator<int, string>
+     */
+    private function matchingLineIterator($file, string $pattern): Generator
     {
-        while (($line = fgets($this->file)) !== false) {
+        while (($line = fgets($file)) !== false) {
             if (preg_match($pattern, $line) === 1) {
                 yield $line;
-                $this->position++;
                 $this->count++;
             }
         }
     }
 
-    private function prepareRead(): void
+    /**
+     * @return resource
+     * @throws FileAccessException
+     */
+    private function prepareRead()
     {
-        $this->initiate();
-        if (!rewind($this->file)) {
+        $file = $this->initiate();
+        if (!rewind($file)) {
             throw new FileAccessException("Unable to rewind file: {$this->filename}");
         }
-        $this->resetPosition();
+        $this->count = 0;
+
+        return $file;
     }
 
     /**
@@ -487,33 +486,20 @@ final class SafeFileReader implements Countable
      * For each line, if the regex pattern matches, the matches are yielded as an array.
      * The iteration is terminated when the end of the file is reached.
      *
-     * The position and count are incremented each time a match is found.
+     * The count is incremented each time a match is found.
      *
-     * @param string $pattern The regex pattern to apply to each line.
+     * @param non-empty-string $pattern The regex pattern to apply to each line.
+     * @param resource $file
      * @return Generator An iterator over the matches from the file.
-     * @throws FileAccessException If the regex pattern is invalid.
      */
-    private function regexIterator(string $pattern): Generator
+    private function regexIterator($file, string $pattern): Generator
     {
-        while (($line = fgets($this->file)) !== false) {
+        while (($line = fgets($file)) !== false) {
             if (preg_match($pattern, $line, $matches)) {
                 yield $matches;
-                $this->position++;
                 $this->count++;
             }
         }
-    }
-
-    /**
-     * Resets the internal position and count.
-     *
-     * This is used after rewinding the file to ensure the correct state is
-     * maintained.
-     */
-    private function resetPosition(): void
-    {
-        $this->count = 0;
-        $this->position = 0;
     }
 
     private function resolveReadablePath(): string
@@ -531,17 +517,17 @@ final class SafeFileReader implements Countable
      * Each iteration yields the deserialized value from the current line of the
      * file. The iteration is terminated when the end of the file is reached.
      *
+     * @param resource $file
      * @return Generator An iterator over the deserialized values from the file.
      * @throws FileAccessException If the data cannot be deserialized.
      */
-    private function serializedIterator(): Generator
+    private function serializedIterator($file): Generator
     {
-        while (($line = fgets($this->file)) !== false) {
+        while (($line = fgets($file)) !== false) {
             $serializedLine = trim($line);
             if ($serializedLine) {
                 $result = $this->deserializeValue($serializedLine);
                 yield $result;
-                $this->position++;
                 $this->count++;
             }
         }
@@ -562,6 +548,10 @@ final class SafeFileReader implements Countable
         }
     }
 
+    /**
+     * @param non-empty-string $pattern
+     * @throws \InvalidArgumentException
+     */
     private function validatePattern(string $pattern): void
     {
         set_error_handler(static fn(): bool => true);
@@ -579,6 +569,7 @@ final class SafeFileReader implements Countable
     /**
      * @param list<int> $widths
      * @return list<int>
+     * @throws \InvalidArgumentException
      */
     private function validateWidths(array $widths): array
     {

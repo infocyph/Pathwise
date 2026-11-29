@@ -192,3 +192,11 @@ test('CSV has no phantom EOF record for empty or unterminated files', function (
     ["0;0", [['0', '0']]],
     ["0;0\n", [['0', '0']]],
 ]);
+
+test('repeated JSON array reads use the current contents of the opened stream', function (): void {
+    file_put_contents($this->tempFilePath, '[1]');
+    $reader = new SafeFileReader($this->tempFilePath);
+    expect(iterator_to_array($reader->jsonArray(), false))->toBe([1]);
+    file_put_contents($this->tempFilePath, '[1,2,3]');
+    expect(iterator_to_array($reader->jsonArray(), false))->toBe([1, 2, 3]);
+});

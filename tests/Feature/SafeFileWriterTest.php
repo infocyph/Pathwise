@@ -358,3 +358,10 @@ test('CSV and ordinary writes share the locked staging stream', function (bool $
     expect(iterator_to_array($reader->csv(escape: ''), false))->toBe([['a,b', 'a"b', "multi\nline", '0'], ['tail']])
         ->and($writer->count())->toBe(2);
 })->with([false, true]);
+
+test('negative truncation does not open or destroy an existing file', function (): void {
+    file_put_contents($this->tempFilePath, 'preserve');
+    $writer = new SafeFileWriter($this->tempFilePath);
+    expect(fn () => $writer->truncate(-1))->toThrow(ValueError::class)
+        ->and(file_get_contents($this->tempFilePath))->toBe('preserve');
+});
