@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ["8.4", "8.5"]
+        php: ["8.4", "8.5", "8.6"]
     steps:
       - uses: actions/checkout@v7
       - name: "Set up PHP"
@@ -70,7 +70,7 @@ jobs:
       - name: "Set up PHP"
         uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.4"
+          php-version: "8.6"
           extensions: "fileinfo, zip"
           coverage: none
           tools: composer:v2
@@ -116,10 +116,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.4"
+          php-version: "8.6"
           extensions: "fileinfo, pcntl, posix, zip"
           coverage: none
           tools: composer:v2
@@ -135,7 +135,7 @@ jobs:
         run: php tests/Support/CheckDocumentation.php
       - name: Publish production dependency security report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pathwise-production-security-report
           path: ${{ runner.temp }}/pathwise-security.json
@@ -143,17 +143,17 @@ jobs:
 
   pathwise-performance:
     if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
-    name: "Pathwise / matched 4.1 vs 4.2 performance / PHP ${{ matrix.php }}"
+    name: "Pathwise / matched 4.2.1 vs 4.3 performance / PHP ${{ matrix.php }}"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        php: ["8.4", "8.5"]
+        php: ["8.4", "8.5", "8.6"]
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: shivammathur/setup-php@v2
@@ -164,24 +164,24 @@ jobs:
           tools: composer:v2
       - name: Install Pathwise development dependencies
         run: composer install --no-interaction --prefer-dist
-      - name: Retrieve the immediate 4.1 release source
+      - name: Retrieve the immediate 4.2.1 release source
         run: |
-          mkdir -p "$RUNNER_TEMP/pathwise41"
-          git fetch --depth=1 origin refs/tags/4.1:refs/tags/4.1
-          git archive 4.1 src | tar -x -C "$RUNNER_TEMP/pathwise41"
+          mkdir -p "$RUNNER_TEMP/pathwise421"
+          git fetch --depth=1 origin refs/tags/4.2.1:refs/tags/4.2.1
+          git archive 4.2.1 src | tar -x -C "$RUNNER_TEMP/pathwise421"
       - name: Compare matched host request throughput, tail latency and memory
         run: |
           php tests/Support/ComparePathwisePerformance.php \
-            "$RUNNER_TEMP/pathwise41/src" "$PWD/src" \
+            "$RUNNER_TEMP/pathwise421/src" "$PWD/src" \
             "$RUNNER_TEMP/pathwise-host-performance.json"
       - name: Compare sustained HTTP concurrency and bound-worker resource budgets
         run: |
           php tests/Support/PathwiseHostLoad.php \
-            "$RUNNER_TEMP/pathwise41/src" "$PWD/src" \
+            "$RUNNER_TEMP/pathwise421/src" "$PWD/src" \
             "$RUNNER_TEMP/pathwise-host-http-load.json"
       - name: Publish matched host performance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pathwise-performance-php-${{ matrix.php }}
           path: |
@@ -191,21 +191,25 @@ jobs:
 
   runwire-host:
     if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
-    name: "Optional Runwire 3.0 forwarding and isolation"
+    name: "Optional Runwire ${{ matrix.runwire }} forwarding and isolation"
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runwire: ["^3.0", "^4.0.1"]
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.4"
+          php-version: "8.6"
           extensions: "fileinfo, pcntl, posix, simplexml, xmlreader, zip"
           coverage: none
           tools: composer:v2
-      - name: Install Pathwise and optional Runwire test runtime
-        run: composer install --no-interaction --prefer-dist
+      - name: Install Pathwise and selected optional Runwire runtime
+        run: composer require --dev --no-interaction --prefer-dist "infocyph/runwire:${{ matrix.runwire }}"
       - name: Exercise passed Runwire context and host ownership
         run: php tests/Support/RunwireHost.php
 
@@ -220,7 +224,7 @@ jobs:
       - name: "Set up PHP"
         uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.4"
+          php-version: "8.6"
           extensions: "fileinfo, simplexml, xmlreader, zip"
           coverage: none
           tools: composer:v2
@@ -233,15 +237,15 @@ jobs:
 
   release-stress:
     if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
-    name: "Release stress / PHP 8.4"
+    name: "Release stress / PHP 8.6"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: "Set up PHP"
         uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.4"
+          php-version: "8.6"
           extensions: "fileinfo, pcntl, posix, simplexml, xmlreader, zip"
           coverage: none
           tools: composer:v2

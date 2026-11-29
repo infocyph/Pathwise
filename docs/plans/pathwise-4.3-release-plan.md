@@ -15,8 +15,8 @@ Status: **Audit baseline established; implementation and qualification pending**
 
 | ID | Priority | Finding and acceptance | Status |
 |---|---|---|---|
-| QA-01 | P0 | PHP 8.6 FileOperations::getLineCount (seek(PHP_INT_MAX), key()+1): expected 3, actual 4. Preserve empty, blank, LF/CRLF, terminal/no-terminal newline, local contract and bounded memory. | Pending |
-| QA-02 | P0 | PHP 8.6 SplFileObject::fgetcsv/fputcsv deprecated in reader and writer; replace with compatible streaming mechanism while preserving lock, seek, append, counts, atomic/remote lifecycle and CSV escaping. Combine with PW-03 where appropriate. | Pending |
+| QA-01 | P0 | PHP 8.6 FileOperations::getLineCount (seek(PHP_INT_MAX), key()+1): expected 3, actual 4. Preserve empty, blank, LF/CRLF, terminal/no-terminal newline, local contract and bounded memory. | Hosted quality passed |
+| QA-02 | P0 | PHP 8.6 SplFileObject::fgetcsv/fputcsv deprecated in reader and writer; replace with compatible streaming mechanism while preserving lock, seek, append, counts, atomic/remote lifecycle and CSV escaping. Combine with PW-03 where appropriate. | Hosted quality passed |
 | QA-03 | P0 | PHPStan 373–375; resolve actual type/control-flow/contract issues and cross-version differences. | Pending |
 | QA-04 | P0 | Psalm 2575: 751 missing throws, 569 undefined property fetch, 530 TaintedFile, 88 TaintedSSRF, 80 undefined property assignment, 75 possibly false arguments, 59 missing closure return types; additional categories. Inspect trait-host model and real trust boundaries; no blanket suppressions. | Pending |
 | QA-05 | P1 | Composer Runwire ^3.0 (including suggestion and host job), Flysystem versions and dependencies: verify latest stable compatible audited releases; qualify optional Runwire 4.x if approved by compatibility evidence; no production dependency on Runwire. | Pending |
@@ -59,8 +59,8 @@ Every row requires evidence on the final revision. Inventory/diagnostic screenin
 ## Ordered implementation batches
 
 - [x] B00 — Baseline inventory, plan/standards review, failed CI log extraction and tracker initialization (documentation only; no runtime fixes).
-- [ ] B01 — PHP 8.6 line count + streaming CSV API migration (QA-01/02, PW-03): implemented in this batch; hosted QA pending.
-- [ ] B02 — Dependency/workflow normalization and runtime compatibility (QA-05/06), preserve production-only and optional adapter gates.
+- [x] B01 — PHP 8.6 line count + streaming CSV API migration (QA-01/02, PW-03): six hosted quality suites and Windows 8.4/8.5 passed in run 46288149954; provider acceptance pending.
+- [ ] B02 — Dependency/workflow normalization and runtime compatibility (QA-05/06): submitted; preserve production-only and optional adapter gates, await hosted results.
 - [ ] B03 — Trait/concern structural root causes (ARCH-01, QA-03/04), consolidate only where evidence supports; compare diagnostics and public API.
 - [ ] B04…Bn — Analyzer remediation in coherent batches (~50–100 affected findings/files where practical, not a fixed quota); source trust boundaries first, then test/benchmark contracts. Track before/after counts, exact files and hosted SHA; repeat until zero.
 - [ ] B-S — Stream ownership and publication failure semantics (PW-01/02 and PW-09 cleanup); targeted provider/fault tests before claiming resolution.
@@ -82,3 +82,5 @@ Dependencies between batches may require prioritizing security/stream fixes befo
 Implementation is underway; no gate is marked passed before hosted evidence. Final release is conditional on secure supported SFTP and Pathwise-owned acceptance, or explicit disposition of external blockers under the approved release plan.
 
 - B01-QA: hosted run [46287942577](https://github.com/infocyph/Pathwise/actions/runs/46287942577) reported passing Pest, with Pint blank-line and Rector redundant null initialization findings. Corrected both without altering assertions or gate configuration. Awaiting rerun.
+
+- B02: B01 functional quality verified on all six PHP configurations and Windows 8.4/8.5 in [46288149954](https://github.com/infocyph/Pathwise/actions/runs/46288149954). Earlier analysis 384 PHPStan / 2588 Psalm (PHP 8.6); resolve new diagnostics and baseline in subsequent batches. PHP 8.4 matched historical 4.1 baseline reported -2.66% RPM; retain failure evidence, do not weaken budget. Adopt immediate published 4.2.1 baseline for the 4.3 gate, same thresholds; all three PHP versions and both Runwire majors are explicitly exercised. Runwire 4.0.1 release and public bridge API checked; compatibility still requires hosted verification. Existing Flysystem and PSR ranges resolve 3.36.0, 3.35.3 (local), 3.0.2 in clean install; avoid raising compatible minimums without reason. SFTP dependencies remain separate PW-05 work. No release gate disabled.

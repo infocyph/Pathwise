@@ -428,19 +428,19 @@ if (($argv[1] ?? '') === '--client') {
 }
 [$baseline, $candidate, $output] = array_slice($argv, 1, 3);
 $hosts = [];
-$report = ['description' => 'Direct Pathwise streaming over test-owned Runwire 3.0 HTTP, mixed 832B/256KiB/range downloads',
+$report = ['description' => 'Direct Pathwise streaming over test-owned Runwire HTTP, mixed 832B/256KiB/range downloads',
     'environment' => ['php' => PHP_VERSION, 'os' => php_uname(), 'opcache_cli' => true,
         'warmup_requests_per_client' => 101, 'cpu_affinity' => loadAffinity()],
     'budgets' => LOAD_BUDGETS, 'readiness' => [], 'profiles' => [], 'pass' => true];
 try {
-    $hosts['4.1'] = new LoadHost($baseline);
-    $hosts['4.2'] = new LoadHost($candidate);
+    $hosts['4.2.1'] = new LoadHost($baseline);
+    $hosts['4.3'] = new LoadHost($candidate);
     foreach ($hosts as $name => $host) {
         $report['readiness'][$name] = $host->ready();
     }
     foreach ([1, 8, 32, 64] as $concurrency) {
-        $trials = ['4.1' => [], '4.2' => []];
-        foreach ([['4.1', '4.2'], ['4.2', '4.1'], ['4.1', '4.2']] as $order) {
+        $trials = ['4.2.1' => [], '4.3' => []];
+        foreach ([['4.2.1', '4.3'], ['4.3', '4.2.1'], ['4.2.1', '4.3']] as $order) {
             foreach ($order as $name) {
                 $trial = loadPhase($hosts[$name], $concurrency, 10);
                 $trials[$name][] = $trial;
@@ -449,8 +449,8 @@ try {
                 printf("HTTP %s c%d: %.0f RPM, p99 %.1fms\n", $name, $concurrency, $trial['rpm'], $trial['p99_ms']);
             }
         }
-        $old = loadMedian(array_column($trials['4.1'], 'rpm'));
-        $new = loadMedian(array_column($trials['4.2'], 'rpm'));
+        $old = loadMedian(array_column($trials['4.2.1'], 'rpm'));
+        $new = loadMedian(array_column($trials['4.3'], 'rpm'));
         $change = ($new / $old - 1) * 100;
         $spread = [];
         foreach ($trials as $name => $values) {
@@ -465,7 +465,7 @@ try {
     }
     $medians = [];
     foreach ($report['profiles'] as $concurrency => $profile) {
-        $medians[$concurrency] = loadMedian(array_column($profile['trials']['4.2'], 'rpm'));
+        $medians[$concurrency] = loadMedian(array_column($profile['trials']['4.3'], 'rpm'));
     }
     $peak = array_search(max($medians), $medians, true);
     $report['peak_sustained_profile'] = ['concurrency' => $peak, 'rpm' => $medians[$peak], 'rps' => $medians[$peak] / 60];

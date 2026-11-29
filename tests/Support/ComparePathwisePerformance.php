@@ -8,10 +8,10 @@ require __DIR__ . '/PathwiseHostLoad.php';
 use Symfony\Component\Process\Process;
 
 [$baseline, $candidate, $reportPath] = array_slice($argv, 1, 3);
-$trials = ['4.1' => [], '4.2' => []];
-foreach ([['4.1', '4.2'], ['4.2', '4.1'], ['4.1', '4.2']] as $order) {
+$trials = ['4.2.1' => [], '4.3' => []];
+foreach ([['4.2.1', '4.3'], ['4.3', '4.2.1'], ['4.2.1', '4.3']] as $order) {
     foreach ($order as $name) {
-        $source = realpath($name === '4.1' ? $baseline : $candidate);
+        $source = realpath($name === '4.2.1' ? $baseline : $candidate);
         $process = new Process(loadCommand('host', [PHP_BINARY, '-d', 'opcache.enable_cli=0', __DIR__ . '/PathwiseHostBenchmark.php', $source, '2000']));
         $process->mustRun();
         $data = json_decode(trim($process->getOutput()), true, 512, JSON_THROW_ON_ERROR);
@@ -35,11 +35,11 @@ function median(array $values): float
     return ($values[intdiv($count - 1, 2)] + $values[intdiv($count, 2)]) / 2;
 }
 $measure = static fn(string $key, string $name): float => median(array_column($trials[$name], $key));
-$old = $measure('rpm', '4.1');
-$new = $measure('rpm', '4.2');
+$old = $measure('rpm', '4.2.1');
+$new = $measure('rpm', '4.3');
 $change = ($new / $old - 1) * 100;
 $report = [
-    'baseline_tag' => '4.1', 'candidate' => 'pull-request checkout',
+    'baseline_tag' => '4.2.1', 'candidate' => 'pull-request checkout',
     'description' => 'Matched direct Pathwise public-file resolution and downloads; HTTP load is measured separately',
     'trial_count' => 3, 'trials' => $trials,
     'cpu_affinity' => loadAffinity(),
