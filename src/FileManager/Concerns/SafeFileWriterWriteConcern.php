@@ -7,7 +7,6 @@ namespace Infocyph\Pathwise\FileManager\Concerns;
 use Infocyph\Pathwise\Exceptions\FileAccessException;
 use Infocyph\Pathwise\Utils\SerializedValueValidator;
 use SimpleXMLElement;
-use SplFileObject;
 
 trait SafeFileWriterWriteConcern
 {
@@ -81,9 +80,10 @@ trait SafeFileWriterWriteConcern
         return $row;
     }
 
-    private function requireFileHandle(): SplFileObject
+    /** @return resource */
+    private function requireFileHandle()
     {
-        if (!$this->file instanceof SplFileObject) {
+        if (!is_resource($this->file)) {
             throw new FileAccessException("Cannot write to file: {$this->filename}");
         }
 
@@ -169,7 +169,7 @@ trait SafeFileWriterWriteConcern
     {
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fwrite($data);
+        return fwrite($this->requireFileHandle(), $data);
     }
 
     /**
@@ -185,7 +185,7 @@ trait SafeFileWriterWriteConcern
     {
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fwrite($char);
+        return fwrite($this->requireFileHandle(), $char);
     }
 
     /**
@@ -209,7 +209,7 @@ trait SafeFileWriterWriteConcern
     ): int|false {
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fputcsv($row, $separator, $enclosure, $escape);
+        return fputcsv($this->requireFileHandle(), $row, $separator, $enclosure, $escape);
     }
 
     /**
@@ -239,7 +239,7 @@ trait SafeFileWriterWriteConcern
         }
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fwrite($line . PHP_EOL);
+        return fwrite($this->requireFileHandle(), $line . PHP_EOL);
     }
 
     /**
@@ -267,7 +267,7 @@ trait SafeFileWriterWriteConcern
         }
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fwrite($jsonData . PHP_EOL);
+        return fwrite($this->requireFileHandle(), $jsonData . PHP_EOL);
     }
 
     /**
@@ -300,7 +300,7 @@ trait SafeFileWriterWriteConcern
     {
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fwrite($content . PHP_EOL);
+        return fwrite($this->requireFileHandle(), $content . PHP_EOL);
     }
 
     /**
@@ -329,7 +329,7 @@ trait SafeFileWriterWriteConcern
         if ($matched === 1) {
             $this->writeCount++;
 
-            return $this->requireFileHandle()->fwrite($content . PHP_EOL);
+            return fwrite($this->requireFileHandle(), $content . PHP_EOL);
         }
 
         return 0;
@@ -357,7 +357,7 @@ trait SafeFileWriterWriteConcern
 
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fwrite($serializedData . PHP_EOL);
+        return fwrite($this->requireFileHandle(), $serializedData . PHP_EOL);
     }
 
     /**
@@ -377,6 +377,6 @@ trait SafeFileWriterWriteConcern
         }
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fwrite($xml . PHP_EOL);
+        return fwrite($this->requireFileHandle(), $xml . PHP_EOL);
     }
 }

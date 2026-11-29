@@ -189,14 +189,26 @@ class FileOperations
     }
 
     /**
-     * Get the line count of the file using SplFileObject.
+     * Count physical lines without counting a phantom record at EOF.
      */
     public function getLineCount(): int
     {
         $file = $this->requireFile();
-        $file->seek(PHP_INT_MAX);
+        $file->rewind();
+        $count = 0;
+        $lastByte = '';
+        while (!$file->eof()) {
+            $chunk = $file->fread(65_536);
+            if ($chunk === false || ($chunk === '' && !$file->eof())) {
+                throw new FileAccessException("Unable to count lines in {$this->filePath}.");
+            }
+            if ($chunk !== '') {
+                $count += substr_count($chunk, "\n");
+                $lastByte = $chunk[strlen($chunk) - 1];
+            }
+        }
 
-        return $file->key() + 1;
+        return $count + (int) ($lastByte !== '' && $lastByte !== "\n");
     }
 
     /**

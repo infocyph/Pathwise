@@ -346,3 +346,15 @@ test('staged writers publish explicit writes or truncation after a shared lock i
     'atomic write' => [false, false], 'atomic truncate' => [false, true],
     'adapter write' => [true, false], 'adapter truncate' => [true, true],
 ]);
+
+test('CSV and ordinary writes share the locked staging stream', function (bool $remote): void {
+    $path = $remote ? 'writer://csv.txt' : $this->tempFilePath;
+    $writer = new SafeFileWriter($path);
+    $writer->lock();
+    $writer->writeCsv(['a,b', 'a"b', "multi\nline", 0], escape: '');
+    $writer->writeLine('tail');
+    $writer->close();
+    $reader = new \Infocyph\Pathwise\FileManager\SafeFileReader($path);
+    expect(iterator_to_array($reader->csv(escape: ''), false))->toBe([['a,b', 'a"b', "multi\nline", '0'], ['tail']])
+        ->and($writer->count())->toBe(2);
+})->with([false, true]);

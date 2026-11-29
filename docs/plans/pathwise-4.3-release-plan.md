@@ -59,7 +59,7 @@ Every row requires evidence on the final revision. Inventory/diagnostic screenin
 ## Ordered implementation batches
 
 - [x] B00 — Baseline inventory, plan/standards review, failed CI log extraction and tracker initialization (documentation only; no runtime fixes).
-- [ ] B01 — PHP 8.6 line count + streaming CSV API migration (QA-01/02, PW-03), focused regression tests.
+- [ ] B01 — PHP 8.6 line count + streaming CSV API migration (QA-01/02, PW-03): implemented in this batch; hosted QA pending.
 - [ ] B02 — Dependency/workflow normalization and runtime compatibility (QA-05/06), preserve production-only and optional adapter gates.
 - [ ] B03 — Trait/concern structural root causes (ARCH-01, QA-03/04), consolidate only where evidence supports; compare diagnostics and public API.
 - [ ] B04…Bn — Analyzer remediation in coherent batches (~50–100 affected findings/files where practical, not a fixed quota); source trust boundaries first, then test/benchmark contracts. Track before/after counts, exact files and hosted SHA; repeat until zero.
@@ -77,6 +77,6 @@ Dependencies between batches may require prioritizing security/stream fixes befo
 | Batch | Evidence | Result |
 |---|---|---|
 | B00 | main tree and targeted source reads; run 46227166021 jobs; feedback and principles | Baseline established; no implementation/QA closure |
-| B01+ | Record commit SHA, job links, diagnostic deltas, remaining blockers and ownership | Pending |
+| B01 | Bounded physical line count; native single-stream reader/writer CSV and mixed I/O; regression cases for blank/empty/multiline/locked remote staging | Implementation submitted; hosted QA pending |
 
-The initial PR deliberately contains only the tracker; all implementation and validation remain pending. Final release is conditional on secure supported SFTP and Pathwise-owned acceptance, or explicit disposition of external blockers under the approved release plan.
+Implementation is underway; no gate is marked passed before hosted evidence. Final release is conditional on secure supported SFTP and Pathwise-owned acceptance, or explicit disposition of external blockers under the approved release plan.

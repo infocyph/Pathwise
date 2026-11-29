@@ -168,3 +168,27 @@ test('JSON lines preserve scalar zero while ignoring blank lines', function (): 
     $reader = new SafeFileReader($this->tempFilePath);
     expect(iterator_to_array($reader->jsonLines()))->toBe([0, false, null, 1]);
 });
+
+test('CSV matches native logical records and counts across repeated reads', function (): void {
+    $content = "name,value\r\n\"comma,quote\",\"a\"\"b\"\r\n\"multi\nline\",0\r\n\r\n\"\",0\r\n";
+    file_put_contents($this->tempFilePath, $content);
+    $reader = new SafeFileReader($this->tempFilePath, 'r', LOCK_SH);
+    $expected = [['name', 'value'], ['comma,quote', 'a"b'], ["multi\nline", '0'], [null], ['', '0']];
+    expect(iterator_to_array($reader->csv(escape: ''), false))->toBe($expected)
+        ->and($reader->count())->toBe(5)
+        ->and(iterator_to_array($reader->csv(escape: ''), false))->toBe($expected)
+        ->and($reader->count())->toBe(5);
+    $reader->releaseLock();
+});
+
+test('CSV has no phantom EOF record for empty or unterminated files', function (string $content, array $expected): void {
+    file_put_contents($this->tempFilePath, $content);
+    $reader = new SafeFileReader($this->tempFilePath);
+    expect(iterator_to_array($reader->csv(';', escape: ''), false))->toBe($expected)
+        ->and($reader->count())->toBe(count($expected));
+})->with([
+    ['', []],
+    ["\n", [[null]]],
+    ["0;0", [['0', '0']]],
+    ["0;0\n", [['0', '0']]],
+]);

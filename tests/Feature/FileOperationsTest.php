@@ -186,3 +186,17 @@ test('rollback refuses to restore or remove a relative target redirected by a cw
         (new \Infocyph\Pathwise\DirectoryManager\DirectoryOperations($root))->delete(true);
     }
 })->with([false, true]);
+
+test('line counts preserve physical blank lines without phantom EOF records', function (string $content, int $expected): void {
+    $this->fileOperations->create($content);
+    expect($this->fileOperations->getLineCount())->toBe($expected)
+        ->and($this->fileOperations->getLineCount())->toBe($expected);
+})->with([
+    ['', 0],
+    ["\n", 1],
+    ["a\n", 1],
+    ["a\n\n", 2],
+    ["a\r\nb", 2],
+    ["a\r\nb\r\n", 2],
+    [str_repeat('x', 65_536) . "\n0", 2],
+]);
