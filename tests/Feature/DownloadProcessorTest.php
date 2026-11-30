@@ -164,6 +164,9 @@ test('it streams complete download content', function () {
     file_put_contents($path, 'streamed-content');
 
     $output = fopen('php://temp', 'rb+');
+    if (!is_resource($output)) {
+        throw new RuntimeException('Unable to open test stream.');
+    }
     $manifest = $this->downloadProcessor->streamDownload($path, $output);
     rewind($output);
     $downloaded = stream_get_contents($output);
@@ -179,6 +182,9 @@ test('it streams ranged download content', function () {
     file_put_contents($path, 'streamed-content');
 
     $output = fopen('php://temp', 'rb+');
+    if (!is_resource($output)) {
+        throw new RuntimeException('Unable to open test stream.');
+    }
     $manifest = $this->downloadProcessor->streamDownload($path, $output, null, 'bytes=9-15');
     rewind($output);
     $downloaded = stream_get_contents($output);
@@ -219,6 +225,9 @@ test('it prepares and streams downloads from a mounted filesystem path', functio
         $manifest = $this->downloadProcessor->prepareDownload($path, 'report.txt');
 
         $output = fopen('php://temp', 'rb+');
+        if (!is_resource($output)) {
+            throw new RuntimeException('Unable to open test stream.');
+        }
         $streamedManifest = $this->downloadProcessor->streamDownload($path, $output);
         rewind($output);
         $downloaded = stream_get_contents($output);
@@ -245,6 +254,9 @@ test('it supports relative download paths with a default filesystem', function (
 
     try {
         $output = fopen('php://temp', 'rb+');
+        if (!is_resource($output)) {
+            throw new RuntimeException('Unable to open test stream.');
+        }
         $manifest = $this->downloadProcessor->streamDownload($path, $output);
         rewind($output);
         $downloaded = stream_get_contents($output);
@@ -265,6 +277,9 @@ test('it models and streams an empty file without a fake byte range', function (
 
     $manifest = $this->downloadProcessor->prepareDownload($path);
     $output = fopen('php://temp', 'rb+');
+    if (!is_resource($output)) {
+        throw new RuntimeException('Unable to open test stream.');
+    }
     $result = $this->downloadProcessor->streamDownload($path, $output);
     fclose($output);
 

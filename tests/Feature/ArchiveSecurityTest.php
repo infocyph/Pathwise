@@ -335,8 +335,11 @@ test('ZIP cleanup preserves outside files and directories after a parent is redi
                 },
             );
         })->toThrow(\Infocyph\Pathwise\Exceptions\TransactionRollbackException::class);
-        expect($outsideTemporary)->toBeString()
-            ->and(file_get_contents($outsideTemporary))->toBe('outside')
+        if (!is_string($outsideTemporary)) {
+            throw new RuntimeException('Expected outside archive fixture was not created.');
+        }
+
+        expect(file_get_contents($outsideTemporary))->toBe('outside')
             ->and(is_dir($outside . DIRECTORY_SEPARATOR . 'child'))->toBeTrue();
     } finally {
         $zip->close();

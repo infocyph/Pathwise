@@ -20,7 +20,12 @@ afterEach(function () {
     FlysystemHelper::reset();
 
     if (is_dir($this->watchDir)) {
-        foreach (glob($this->watchDir . DIRECTORY_SEPARATOR . '*') as $item) {
+        $entries = glob($this->watchDir . DIRECTORY_SEPARATOR . '*');
+        if ($entries === false) {
+            throw new RuntimeException('Unable to list test fixture.');
+        }
+
+        foreach ($entries as $item) {
             if (is_file($item)) {
                 unlink($item);
             }
@@ -29,7 +34,12 @@ afterEach(function () {
     }
 
     if (is_dir($this->mountRoot)) {
-        foreach (glob($this->mountRoot . DIRECTORY_SEPARATOR . '*') as $item) {
+        $entries = glob($this->mountRoot . DIRECTORY_SEPARATOR . '*');
+        if ($entries === false) {
+            throw new RuntimeException('Unable to list test fixture.');
+        }
+
+        foreach ($entries as $item) {
             if (is_file($item)) {
                 unlink($item);
             }

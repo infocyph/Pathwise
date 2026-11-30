@@ -23,7 +23,11 @@ afterEach(function () {
     }
 
     if (is_dir($this->tempDirPath)) {
-        array_map('unlink', glob($this->tempDirPath.DIRECTORY_SEPARATOR.'*'));
+        $entries = glob($this->tempDirPath.DIRECTORY_SEPARATOR.'*');
+        if ($entries === false) {
+            throw new RuntimeException('Unable to list test fixture.');
+        }
+        array_map('unlink', $entries);
         rmdir($this->tempDirPath);
     }
 });

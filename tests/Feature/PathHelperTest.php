@@ -130,6 +130,9 @@ test('it deletes a file', function () {
 // Test PathHelper::createTempFile
 test('it creates a temporary file', function () {
     $tempFile = PathHelper::createTempFile('temp_test_');
+    if (!is_string($tempFile)) {
+        throw new RuntimeException('Unable to create temporary test fixture.');
+    }
     expect(file_exists($tempFile))->toBeTrue();
     unlink($tempFile);
 });
@@ -137,6 +140,9 @@ test('it creates a temporary file', function () {
 // Test PathHelper::createTempDirectory
 test('it creates a temporary directory', function () {
     $tempDir = PathHelper::createTempDirectory('temp_test_');
+    if (!is_string($tempDir)) {
+        throw new RuntimeException('Unable to create temporary test fixture.');
+    }
     expect(is_dir($tempDir))->toBeTrue();
     rmdir($tempDir);
 });

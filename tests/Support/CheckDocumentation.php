@@ -26,13 +26,21 @@ function checkDocExample(string $code, string $file, int $line): void
 }
 
 $files = glob(dirname(__DIR__, 2) . '/docs/*.rst');
+if ($files === false) {
+    throw new RuntimeException('Unable to list documentation files.');
+}
 $files[] = dirname(__DIR__, 2) . '/README.md';
 $count = 0;
 foreach ($files as $file) {
     $code = null;
     $start = 0;
     $markdown = false;
-    foreach (file($file) as $index => $line) {
+    $lines = file($file);
+    if ($lines === false) {
+        throw new RuntimeException('Unable to read documentation file: ' . $file);
+    }
+
+    foreach ($lines as $index => $line) {
         if ($code === null) {
             if (in_array(trim($line), ['.. code-block:: php', '```php'], true)) {
                 $code = '';

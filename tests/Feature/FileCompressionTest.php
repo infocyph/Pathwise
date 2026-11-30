@@ -85,7 +85,11 @@ test('it decompresses a ZIP archive', function () {
         ->toBeTrue()
         ->and(file_exists($decompressDir . DIRECTORY_SEPARATOR . 'file2.txt'))->toBeTrue();
 
-    array_map('unlink', glob($decompressDir . DIRECTORY_SEPARATOR . '*'));
+    $entries = glob($decompressDir . DIRECTORY_SEPARATOR . '*');
+    if ($entries === false) {
+        throw new RuntimeException('Unable to list test fixture.');
+    }
+    array_map('unlink', $entries);
     rmdir($decompressDir);
 });
 
@@ -215,7 +219,11 @@ test('it emits progress events during compress and decompress', function () {
         expect($events)->not->toBeEmpty();
         expect(array_column($events, 'operation'))->toContain('compress', 'decompress');
     } finally {
-        array_map('unlink', glob($decompressDir . DIRECTORY_SEPARATOR . '*'));
+        $entries = glob($decompressDir . DIRECTORY_SEPARATOR . '*');
+        if ($entries === false) {
+            throw new RuntimeException('Unable to list test fixture.');
+        }
+        array_map('unlink', $entries);
         rmdir($decompressDir);
     }
 });

@@ -47,6 +47,9 @@ test('it performs basic file lifecycle operations', function () {
 test('it supports stream, checksum, has and listings', function () {
     $filePath = $this->helperDir . DIRECTORY_SEPARATOR . 'stream.txt';
     $stream = fopen('php://temp', 'rb+');
+    if (!is_resource($stream)) {
+        throw new RuntimeException('Unable to open test stream.');
+    }
     fwrite($stream, 'stream-content');
     rewind($stream);
 
@@ -59,7 +62,9 @@ test('it supports stream, checksum, has and listings', function () {
         ->and(FlysystemHelper::lastModified($filePath))->toBeInt();
 
     $readStream = FlysystemHelper::readStream($filePath);
-    expect(is_resource($readStream))->toBeTrue();
+    if (!is_resource($readStream)) {
+        throw new RuntimeException('Unable to read test stream.');
+    }
     fclose($readStream);
 
     $listing = FlysystemHelper::listContentsListing($this->helperDir, true);

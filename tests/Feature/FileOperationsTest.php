@@ -128,6 +128,9 @@ test('it throws exception when setting invalid permissions', function () {
 test('it throws file access exception when lock timeout is reached', function () {
     $this->fileOperations->create();
     $fp = fopen($this->filePath, 'r+');
+    if (!is_resource($fp)) {
+        throw new RuntimeException('Unable to open test stream.');
+    }
     flock($fp, LOCK_EX);
 
     try {
@@ -167,6 +170,9 @@ test('rollback refuses to restore or remove a relative target redirected by a cw
     $first = $root . DIRECTORY_SEPARATOR . 'first' . DIRECTORY_SEPARATOR . 'target.txt';
     $second = $root . DIRECTORY_SEPARATOR . 'second' . DIRECTORY_SEPARATOR . 'target.txt';
     $previous = getcwd();
+    if ($previous === false) {
+        throw new RuntimeException('Unable to resolve test working directory.');
+    }
     try {
         if ($existing) {
             file_put_contents($first, 'original');
