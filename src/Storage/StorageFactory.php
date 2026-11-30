@@ -46,6 +46,14 @@ final class StorageFactory
         'ziparchive' => ['package' => 'league/flysystem-ziparchive', 'adapter_class' => 'League\\Flysystem\\ZipArchive\\ZipArchiveAdapter'],
     ];
 
+    /** @internal Reserved names for removed SFTP v2 driver. */
+    public static function assertNotRetiredDriver(string $driver): void
+    {
+        if (in_array(strtolower(trim($driver)), ['sftp-v2', 'sftp2'], true)) {
+            throw new \InvalidArgumentException('SFTP v2 support was removed in Pathwise 4.3. Configure a security-audited SFTP adapter explicitly.');
+        }
+    }
+
     /** @param array<string, mixed> $config */
     public static function createFilesystem(array $config): FilesystemOperator
     {
@@ -78,14 +86,6 @@ final class StorageFactory
     public static function isOfficialDriver(string $driver): bool
     {
         return isset(self::OFFICIAL_DRIVERS[self::canonicalDriverName($driver)]);
-    }
-
-    /** @internal Reserved names for removed SFTP v2 driver. */
-    public static function assertNotRetiredDriver(string $driver): void
-    {
-        if (in_array(strtolower(trim($driver)), ['sftp-v2', 'sftp2'], true)) {
-            throw new \InvalidArgumentException('SFTP v2 support was removed in Pathwise 4.3. Configure a security-audited SFTP adapter explicitly.');
-        }
     }
 
     /** @return array<string, array{package: string, adapter_class: non-empty-string}> */
