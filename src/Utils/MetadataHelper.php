@@ -259,12 +259,13 @@ class MetadataHelper
      */
     public static function getMimeType(string $path): ?string
     {
-        if (!FlysystemHelper::fileExists($path)) {
+        [$filesystem, $location] = FlysystemHelper::resolve($path);
+        if (!$filesystem->fileExists($location)) {
             return null;
         }
 
         try {
-            $mime = FlysystemHelper::mimeType($path);
+            $mime = $filesystem->mimeType($location);
             if (is_string($mime) && $mime !== '') {
                 return $mime;
             }
