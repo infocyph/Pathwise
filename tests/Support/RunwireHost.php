@@ -34,11 +34,15 @@ function cleanupHost(string $root): void
         RecursiveIteratorIterator::CHILD_FIRST,
     );
     foreach ($iterator as $entry) {
+        if (!$entry instanceof SplFileInfo) {
+            throw new RuntimeException('Invalid host cleanup entry.');
+        }
         $entry->isDir() && !$entry->isLink() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
     }
     rmdir($root);
 }
 
+/** @return array{StorageContext, DownloadProcessor} */
 function makeHost(string $root): array
 {
     mkdir($root, 0700, true);
@@ -86,12 +90,12 @@ try {
     ): void {
         $forward = static function (
             RunwireExecutionContext $borrowed,
-            object $owner,
+            DownloadProcessor $owner,
             string $path,
         ): string {
             return $owner->withRunwire(
                 $borrowed,
-                static function ($download) use ($path): string {
+                static function (DownloadProcessor $download) use ($path): string {
                     $prepared = $download->prepareDownload($path);
 
                     return implode('', iterator_to_array($download->streamChunks($prepared), false));
@@ -143,7 +147,7 @@ try {
             try {
                 $owner->withRunwire(
                     $borrowed,
-                    static fn ($download): mixed => $download->prepareDownload('uploads://host/fixture.txt'),
+                    static fn (DownloadProcessor $download): \Infocyph\Pathwise\Results\DownloadPreparation => $download->prepareDownload('uploads://host/fixture.txt'),
                 );
             } catch (CancelledException) {
                 $blocked = true;
@@ -152,7 +156,7 @@ try {
         } else {
             $body = $owner->withRunwire(
                 $borrowed,
-                static function ($download): string {
+                static function (DownloadProcessor $download): string {
                     $prepared = $download->prepareDownload('uploads://host/fixture.txt');
 
                     return implode('', iterator_to_array($download->streamChunks($prepared), false));

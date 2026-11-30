@@ -35,6 +35,11 @@ function loadAffinity(): array
         'clients' => array_merge(...array_slice($groups, 2)), 'isolated_generator' => true];
 }
 
+/**
+ * @param 'host'|'clients' $role
+ * @param list<string> $command
+ * @return list<string>
+ */
 function loadCommand(string $role, array $command): array
 {
     return array_merge(['taskset', '-c', implode(',', loadAffinity()[$role])], $command);
