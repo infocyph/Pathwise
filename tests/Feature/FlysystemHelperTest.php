@@ -370,3 +370,25 @@ test('failed staged publications are not replayed or reported as successful', fu
         ->and($filesystem->read('writer.txt'))->toBe($afterMutation ? 'new' : 'old')
         ->and($filesystem->fileExists('archive.zip'))->toBe($afterMutation);
 })->with([false, true]);
+
+test('required publication rejects missing staging while disabled publication is a no-op', function (): void {
+    $missing = $this->helperDir . DIRECTORY_SEPARATOR . 'missing-stage.txt';
+    $destination = $this->helperDir . DIRECTORY_SEPARATOR . 'destination.txt';
+    FlysystemHelper::write($destination, 'existing-content');
+    $factory = static fn(Throwable $cause): FileAccessException => new FileAccessException('Publication failed.', 0, $cause);
+
+    StreamTransferHelper::syncLocalFileToPathOrThrow(false, null, $destination, $factory);
+
+    foreach ([null, $missing] as $stage) {
+        $caught = null;
+        try {
+            StreamTransferHelper::syncLocalFileToPathOrThrow(true, $stage, $destination, $factory);
+        } catch (FileAccessException $exception) {
+            $caught = $exception;
+        }
+
+        expect($caught?->getPrevious())->toBeInstanceOf(RuntimeException::class)
+            ->and($caught?->getPrevious()?->getMessage())->toBe('Required local publication staging file is missing.')
+            ->and(FlysystemHelper::read($destination))->toBe('existing-content');
+    }
+});

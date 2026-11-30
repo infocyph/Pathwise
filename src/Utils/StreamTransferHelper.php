@@ -53,7 +53,9 @@ final class StreamTransferHelper
         callable $exceptionFactory,
     ): void {
         try {
-            self::syncLocalFileToPath($enabled, $localSource, $destination);
+            if ($enabled && !self::syncLocalFileToPath(true, $localSource, $destination)) {
+                throw new \RuntimeException('Required local publication staging file is missing.');
+            }
         } catch (\Throwable $cause) {
             throw $exceptionFactory($cause);
         }
