@@ -303,13 +303,8 @@ final class SftpAdapter implements FilesystemAdapter
     /** @throws \InvalidArgumentException */
     private static function validatePath(string $path): string
     {
-        if (str_contains($path, "\0") || str_contains($path, '\\') || str_starts_with($path, '/')) {
+        if (preg_match('~^/|\\\\|\x00|(?:^|/)\.{1,2}(?:/|$)~', $path) === 1) {
             throw new \InvalidArgumentException('Invalid SFTP relative path.');
-        }
-        foreach (explode('/', $path) as $segment) {
-            if ($segment === '.' || $segment === '..') {
-                throw new \InvalidArgumentException('Invalid SFTP path segment.');
-            }
         }
 
         return trim($path, '/');
@@ -419,18 +414,19 @@ final class SftpAdapter implements FilesystemAdapter
     private function putStream(SFTP $client, string $location, mixed $stream): int
     {
         $size = 0;
-        $client->put($location, static function (int $length) use ($stream, &$size): ?string {
-            $chunk = fread($stream, $length);
-            if ($chunk === false || ($chunk === '' && !feof($stream))) {
-                throw new \RuntimeException('Unable to read complete SFTP input stream.');
-            }
-            if ($chunk === '') {
-                return null;
-            }
-            $size += strlen($chunk);
+        $client->put(
+            $location,
+            static function (int $length) use ($stream, &$size): ?string {
+                $chunk = fread($stream, max(1, $length));
+                if ($chunk === false || ($chunk === '' && !feof($stream))) {
+                    throw new \RuntimeException('Unable to read complete SFTP input stream.');
+                }
+                $size += strlen($chunk);
 
-            return $chunk;
-        }, SFTP::SOURCE_CALLBACK);
+                return $chunk === '' ? null : $chunk;
+            },
+            SFTP::SOURCE_CALLBACK,
+        );
 
         return $size;
     }
@@ -467,11 +463,11 @@ final class SftpAdapter implements FilesystemAdapter
             $mode = $this->permissions->forFile($visibility);
             $this->ensureParent($path, $config);
             $client = $this->client();
-            $size = is_string($contents)
-                ? strlen($contents)
-                : $this->putStream($client, $location, $contents);
             if (is_string($contents)) {
                 $client->put($location, $contents);
+                $size = strlen($contents);
+            } else {
+                $size = $this->putStream($client, $location, $contents);
             }
             if ($this->fileSize($path)->fileSize() !== $size) {
                 throw new \RuntimeException('Incomplete SFTP write.');
