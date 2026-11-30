@@ -172,6 +172,17 @@ final readonly class SafeSymlinkManager
         return $resolved;
     }
 
+    private function canonicalPath(string $path): string|false
+    {
+        $resolved = realpath($path);
+        // Windows can return a link's stored 8.3 target spelling on the first resolution.
+        if (PHP_OS_FAMILY === 'Windows' && $resolved !== false) {
+            return realpath($resolved);
+        }
+
+        return $resolved;
+    }
+
     /**
      * @throws \InvalidArgumentException
      */
@@ -188,17 +199,6 @@ final readonly class SafeSymlinkManager
         }
 
         return $this->nativePath($resolved);
-    }
-
-    private function canonicalPath(string $path): string|false
-    {
-        $resolved = realpath($path);
-        // Windows can return a link's stored 8.3 target spelling on the first resolution.
-        if (PHP_OS_FAMILY === 'Windows' && $resolved !== false) {
-            return realpath($resolved);
-        }
-
-        return $resolved;
     }
 
     private function comparisonKey(string $path): string

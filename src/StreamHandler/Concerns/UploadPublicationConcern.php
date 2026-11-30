@@ -207,6 +207,7 @@ trait UploadPublicationConcern
     {
         $temporary = $destination . '.pathwise-upload-' . bin2hex(random_bytes(16)) . '.tmp';
         $sourceSize = $this->storageSize($source);
+
         try {
             if ($this->storageFileExists($destination) || $this->storageFileExists($temporary)) {
                 throw new UploadException('Upload publication target already exists.');
