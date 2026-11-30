@@ -109,8 +109,12 @@ final class WorkflowContractsBench
 
     public function benchStreamingRead(): void
     {
+        $bytes = 0;
         foreach ((new SafeFileReader($this->largeFile))->chunks(65_536) as $chunk) {
-            strlen($chunk);
+            $bytes += strlen($chunk);
+        }
+        if ($bytes !== filesize($this->largeFile)) {
+            throw new \RuntimeException('Incomplete benchmark read.');
         }
     }
 }

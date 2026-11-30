@@ -304,10 +304,8 @@ test('ClamAV TCP loopback policy rejects misleading host prefixes and malformed 
 ]);
 
 test('ClamAV accepts correctly parsed numeric loopback addresses', function (): void {
-    expect(new ClamAvDaemonScanner('tcp://127.23.45.67:3310'))
-        ->toBeInstanceOf(ClamAvDaemonScanner::class)
-        ->and(new ClamAvDaemonScanner('tcp://[::1]:3310'))
-        ->toBeInstanceOf(ClamAvDaemonScanner::class);
+    expect((new ClamAvDaemonScanner('tcp://127.23.45.67:3310'))->providerId())->toBe('clamav')
+        ->and((new ClamAvDaemonScanner('tcp://[::1]:3310'))->providerId())->toBe('clamav');
 });
 
 test('ClamAV rejects nonfinite and unrepresentable timeout configuration', function (float $seconds): void {

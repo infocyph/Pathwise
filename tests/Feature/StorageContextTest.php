@@ -157,7 +157,7 @@ test('it rejects invalid topology and unsafe logical paths', function (): void {
             ->and(fn () => new StorageContext(
                 ['local' => ['driver' => 'local', 'root' => $root]],
                 'local',
-                ['s3' => static fn (array $config): FilesystemOperator => StorageFactory::createFilesystem($config)],
+                ['s3' => static fn (): FilesystemOperator => StorageFactory::createFilesystem(['driver' => 'local', 'root' => $root])],
             ))->toThrow(InvalidArgumentException::class, 'reserved')
             ->and(fn () => $context->resolve('../outside.txt'))
             ->toThrow(InvalidArgumentException::class, 'parent-directory traversal')

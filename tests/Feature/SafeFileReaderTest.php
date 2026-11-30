@@ -79,9 +79,17 @@ test('it throws exception on invalid JSON decoding', function () {
 
 test('it applies and releases lock on file', function () {
     $reader = new SafeFileReader($this->tempFilePath, 'r', LOCK_EX);
-    expect($reader)->toBeInstanceOf(SafeFileReader::class);
+    $reader->lines()->current();
     $reader->releaseLock();
-    expect(true)->toBeTrue(); // Just verifies the lock was applied and released without issue
+    $probe = fopen($this->tempFilePath, 'rb');
+    if (!is_resource($probe)) {
+        throw new RuntimeException('Unable to open reader lock probe.');
+    }
+    try {
+        expect(flock($probe, LOCK_EX | LOCK_NB))->toBeTrue();
+    } finally {
+        fclose($probe);
+    }
 });
 
 test('it reads XML elements', function () {
@@ -92,7 +100,6 @@ test('it reads XML elements', function () {
 
     expect($elements)
         ->toHaveCount(2)
-        ->and($elements[0])->toBeInstanceOf(SimpleXMLElement::class)
         ->and((string) $elements[0])->toBe('Value1')
         ->and((string) $elements[1])->toBe('Value2');
 });

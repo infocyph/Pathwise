@@ -27,6 +27,9 @@ final class SafeFileReader implements Countable
 
     private bool $isLocked = false;
 
+    /** @var 1|2|null */
+    private readonly ?int $lockType;
+
     private ?string $localWorkingPath = null;
 
     /**
@@ -41,11 +44,12 @@ final class SafeFileReader implements Countable
     public function __construct(
         private readonly string $filename,
         private readonly string $mode = 'r',
-        private readonly ?int $lockType = null,
+        ?int $lockType = null,
     ) {
-        if ($lockType !== null && !in_array($lockType, [LOCK_SH, LOCK_EX], true)) {
+        if ($lockType !== null && $lockType !== LOCK_SH && $lockType !== LOCK_EX) {
             throw new \InvalidArgumentException('Reader lock type must be LOCK_SH, LOCK_EX, or null.');
         }
+        $this->lockType = $lockType;
     }
 
     /**

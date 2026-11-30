@@ -5,7 +5,6 @@ declare(strict_types=1);
 use Infocyph\Pathwise\DirectoryManager\DirectoryOperations;
 use Infocyph\Pathwise\Exceptions\DirectoryOperationException;
 use Infocyph\Pathwise\Exceptions\UnsafeArchiveEntryException;
-use Infocyph\Pathwise\Results\SyncReport;
 
 // Helper function to create a temporary directory for testing
 function createTempDirectory(): string
@@ -221,8 +220,7 @@ test('it syncs directory and returns diff report', function () {
         $events[] = $event;
     });
 
-    expect($report)->toBeInstanceOf(SyncReport::class)
-        ->and($report->created)->toContain('sync.txt')
+    expect($report->created)->toContain('sync.txt')
         ->and($report->deleted)->toContain('old.txt')
         ->and($events)->not->toBeEmpty();
 

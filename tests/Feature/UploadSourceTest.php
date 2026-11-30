@@ -67,7 +67,7 @@ test('it ingests framework mover sources and cleans Pathwise staging', function 
 
 test('materialized upload state uses private permissions', function (): void {
     if (PHP_OS_FAMILY === 'Windows') {
-        expect(true)->toBeTrue();
+        expect(PHP_OS_FAMILY)->toBe('Windows');
 
         return;
     }

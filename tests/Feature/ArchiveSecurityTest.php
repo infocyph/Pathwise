@@ -236,7 +236,7 @@ test('Windows ZIP segments reject ADS, device names and trailing-name aliases', 
             expect(fn () => ZipEntryValidator::validate($name, $root))
                 ->toThrow(UnsafeArchiveEntryException::class);
         } else {
-            expect(ZipEntryValidator::validate($name, $root))->toBeString();
+            expect(ZipEntryValidator::validate($name, $root))->toBe($name);
         }
     }
 });

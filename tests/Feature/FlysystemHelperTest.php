@@ -59,7 +59,7 @@ test('it supports stream, checksum, has and listings', function () {
     expect(FlysystemHelper::has($filePath))->toBeTrue()
         ->and(FlysystemHelper::checksum($filePath, 'sha256'))->toBe(hash('sha256', 'stream-content'))
         ->and(FlysystemHelper::size($filePath))->toBe(strlen('stream-content'))
-        ->and(FlysystemHelper::lastModified($filePath))->toBeInt();
+        ->and(FlysystemHelper::lastModified($filePath))->toBeGreaterThan(0);
 
     $readStream = FlysystemHelper::readStream($filePath);
     if (!is_resource($readStream)) {

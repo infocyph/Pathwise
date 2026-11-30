@@ -94,8 +94,12 @@ final class ReleaseWorkloadsBench
     private function consumeReader(int $chunkSize): void
     {
         $this->createLargeFile();
+        $bytes = 0;
         foreach ((new SafeFileReader($this->largeFile))->chunks($chunkSize) as $chunk) {
-            strlen($chunk);
+            $bytes += strlen($chunk);
+        }
+        if ($bytes !== filesize($this->largeFile)) {
+            throw new \RuntimeException('Incomplete benchmark read.');
         }
 
         $download = new DownloadProcessor();

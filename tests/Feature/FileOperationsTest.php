@@ -144,7 +144,7 @@ test('it throws file access exception when lock timeout is reached', function ()
 test('it locks and unlocks the file', function () {
     $this->fileOperations->create();
     $this->fileOperations->openWithLock();
-    expect($this->fileOperations->unlock())->toBeInstanceOf(FileOperations::class);
+    expect($this->fileOperations->unlock())->toBe($this->fileOperations);
 });
 
 test('it copies and verifies checksum', function () {

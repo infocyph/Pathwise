@@ -200,7 +200,7 @@ test('Windows local storage resolution rejects ADS, reserved devices and ambiguo
             expect(fn () => $context->localPath($name))
                 ->toThrow(InvalidArgumentException::class, 'Unsafe Windows local storage');
         }
-        expect($context->localPath('valid/file.txt'))->toBeString();
+        expect($context->localPath('valid/file.txt'))->toBe(\Infocyph\Pathwise\Utils\PathHelper::join($root, 'valid/file.txt'));
     } finally {
         FlysystemHelper::deleteDirectory($root);
     }

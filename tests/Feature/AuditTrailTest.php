@@ -38,7 +38,7 @@ test('it writes JSON lines audit records', function () {
 
 test('local audit state uses private permissions', function () {
     if (PHP_OS_FAMILY === 'Windows') {
-        expect(true)->toBeTrue();
+        expect(PHP_OS_FAMILY)->toBe('Windows');
 
         return;
     }

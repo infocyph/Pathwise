@@ -69,7 +69,7 @@ test('it rejects malformed jobs instead of dropping them', function () {
 
 test('queue-created local state and stable lock use private permissions', function () {
     if (PHP_OS_FAMILY === 'Windows') {
-        expect(true)->toBeTrue();
+        expect(PHP_OS_FAMILY)->toBe('Windows');
 
         return;
     }

@@ -74,7 +74,7 @@ test('it watches directory changes with callback', function () {
 
         expect($events)->toBeEmpty()
             ->and($result->changeSets)->toBe(0)
-            ->and($result->finalSnapshot)->toBeArray();
+            ->and($result->finalSnapshot)->toBe(FileWatcher::snapshot($this->watchDir));
 
         return;
     }
