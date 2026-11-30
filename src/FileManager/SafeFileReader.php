@@ -18,6 +18,9 @@ use XMLReader;
  */
 final class SafeFileReader implements Countable
 {
+    /** @var 1|2|null */
+    private readonly ?int $lockType;
+
     private bool $cleanupLocalWorkingPath = false;
 
     private int $count = 0;
@@ -28,9 +31,6 @@ final class SafeFileReader implements Countable
     private bool $isLocked = false;
 
     private ?string $localWorkingPath = null;
-
-    /** @var 1|2|null */
-    private readonly ?int $lockType;
 
     /**
      * Initializes the SafeFileReader.

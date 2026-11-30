@@ -429,13 +429,11 @@ function loadClient(int $port, string $output, int $index): void
         while (hrtime(true) < $stop) {
             [$path, $range, $status, $body] = $workload[$index++ % 3];
             $start = hrtime(true);
-            if ($close) {
-                if (is_resource($socket)) {
-                    fclose($socket);
-                    $socket = null;
-                }
-                $socket = loadConnect($port);
+            if ($close && is_resource($socket)) {
+                fclose($socket);
+                $socket = null;
             }
+            $socket ??= loadConnect($port);
             $response = loadRequest($socket, $path, $range, $close);
             if ($response !== [$status, $body]) {
                 throw new RuntimeException(sprintf('Incorrect HTTP response for %s: status=%d expected=%d bytes=%d expected=%d sha256=%s.',

@@ -11,7 +11,6 @@ use Infocyph\Pathwise\Native\NativeCommandRunner;
 use Infocyph\Pathwise\Native\NativeExecutionFailure;
 use Infocyph\Pathwise\Native\NativeExecutionLimits;
 use Infocyph\Pathwise\Native\NativeOperationsAdapter;
-use Infocyph\Pathwise\Results\NativeExecutionResult;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
 use League\Flysystem\Filesystem;
 use League\Flysystem\Local\LocalFilesystemAdapter;
@@ -52,11 +51,20 @@ test('native adapters return typed execution results', function () {
 
     $result = NativeOperationsAdapter::copyFile($source, $destination);
 
-    expect($result)->toBeInstanceOf(NativeExecutionResult::class)
-        ->and($result->exitCode)->toBeInt()
-        ->and($result->output)->toBeArray()
-        ->and($result->stdout)->toBeArray()
-        ->and($result->stderr)->toBeArray();
+    if (!NativeOperationsAdapter::canUseNativeFileCopy()) {
+        expect($result->success)->toBeFalse()
+            ->and($result->exitCode)->toBe(127)
+            ->and($result->failure)->toBe(NativeExecutionFailure::UNSUPPORTED)
+            ->and(file_exists($destination))->toBeFalse();
+
+        return;
+    }
+    expect($result->success)->toBeTrue()
+        ->and($result->exitCode)->toBe(0)
+        ->and($result->output)->toBe([])
+        ->and($result->stdout)->toBe([])
+        ->and($result->stderr)->toBe([])
+        ->and(file_get_contents($destination))->toBe('result');
 });
 
 test('bounded native execution is capability based instead of emulated', function () {
@@ -243,8 +251,13 @@ test('forced native file operations reject mounted paths', function () {
 });
 
 test('native ZIP refuses file and directory symlinks without archiving outside content', function (): void {
-    if (PHP_OS_FAMILY === 'Windows' || !NativeOperationsAdapter::canUseNativeZipCompression()) {
-        expect(true)->toBeTrue();
+    if (PHP_OS_FAMILY === 'Windows') {
+        expect(NativeCommandRunner::run([PHP_BINARY, '-r', 'echo 1;'])->failure)->toBe(NativeExecutionFailure::UNSUPPORTED);
+
+        return;
+    }
+    if (!NativeOperationsAdapter::canUseNativeZipCompression()) {
+        expect(NativeOperationsAdapter::compressToZip($this->nativeRoot, $this->nativeRoot . '/out.zip')->failure)->toBe(NativeExecutionFailure::UNSUPPORTED);
 
         return;
     }
@@ -271,7 +284,7 @@ test('native ZIP refuses file and directory symlinks without archiving outside c
 
 test('native copy treats leading dashes and colons as local operands', function (): void {
     if (!NativeOperationsAdapter::canUseNativeFileCopy()) {
-        expect(true)->toBeTrue();
+        expect(NativeOperationsAdapter::copyFile($this->nativeRoot . '/missing', $this->nativeRoot . '/out')->failure)->toBe(NativeExecutionFailure::UNSUPPORTED);
 
         return;
     }
@@ -286,7 +299,7 @@ test('native copy treats leading dashes and colons as local operands', function 
 
 test('native ZIP resolves relative and leading dash destinations before changing directory', function (): void {
     if (!NativeOperationsAdapter::canUseNativeZipCompression()) {
-        expect(NativeOperationsAdapter::canUseNativeZipCompression())->toBeFalse();
+        expect(NativeOperationsAdapter::compressToZip($this->nativeRoot, $this->nativeRoot . '/out.zip')->failure)->toBe(NativeExecutionFailure::UNSUPPORTED);
 
         return;
     }

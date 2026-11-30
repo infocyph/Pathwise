@@ -23,10 +23,9 @@ test('it retrieves file permissions', function () {
 
 // Test setPermissions
 test('it sets file permissions', function () {
-    $result = PermissionsHelper::setPermissions($this->tempFilePath, 0740);
+    PermissionsHelper::setPermissions($this->tempFilePath, 0740);
 
-    expect($result)->toBeInstanceOf(PermissionsHelper::class)
-        ->and(PermissionsHelper::getPermissions($this->tempFilePath))->toBeString();
+    expect(PermissionsHelper::getPermissions($this->tempFilePath))->toBeString();
 
     if (PHP_OS_FAMILY !== 'Windows') {
         expect(PermissionsHelper::getPermissions($this->tempFilePath))->toBe('0740');
@@ -112,9 +111,8 @@ test('it formats special permission bits without inventing execute access', func
 
 test('it observes permission changes made outside the helper', function () {
     if (PHP_OS_FAMILY === 'Windows') {
-        expect(PermissionsHelper::setPermissions($this->tempFilePath, 0600))
-            ->toBeInstanceOf(PermissionsHelper::class)
-            ->and(PermissionsHelper::getPermissions($this->tempFilePath))->toBeString();
+        PermissionsHelper::setPermissions($this->tempFilePath, 0600);
+        expect(PermissionsHelper::getPermissions($this->tempFilePath))->toBeString();
 
         return;
     }

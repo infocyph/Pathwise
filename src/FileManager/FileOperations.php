@@ -165,9 +165,7 @@ class FileOperations
     public function delete(): self
     {
         $this->assertPolicy('delete', $this->filePath);
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File does not exist at $this->filePath.");
-        }
+        $this->assertExists("File does not exist at $this->filePath.");
         $this->recordFileState($this->filePath);
 
         try {
@@ -249,9 +247,7 @@ class FileOperations
      */
     public function isReadable(): bool
     {
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File not found at $this->filePath.");
-        }
+        $this->assertExists("File not found at $this->filePath.");
 
         if (!FlysystemHelper::isLocalPath($this->filePath)) {
             return true;
@@ -293,9 +289,7 @@ class FileOperations
      */
     public function publicUrl(array $config = []): string
     {
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File not found at $this->filePath.");
-        }
+        $this->assertExists("File not found at $this->filePath.");
 
         return FlysystemHelper::publicUrl($this->filePath, $config);
     }
@@ -465,9 +459,7 @@ class FileOperations
     {
         $this->assertLocalOperation('POSIX permissions');
         $this->assertPolicy('set-permissions', $this->filePath);
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File does not exist at $this->filePath.");
-        }
+        $this->assertExists("File does not exist at $this->filePath.");
         $this->recordFileState($this->filePath);
         if (!chmod($this->filePath, $permissions)) {
             throw new FileAccessException("Unable to set permissions for file: {$this->filePath}.");
@@ -520,9 +512,7 @@ class FileOperations
      */
     public function temporaryUrl(DateTimeInterface $expiresAt, array $config = []): string
     {
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File not found at $this->filePath.");
-        }
+        $this->assertExists("File not found at $this->filePath.");
 
         return FlysystemHelper::temporaryUrl($this->filePath, $expiresAt, $config);
     }
@@ -588,9 +578,7 @@ class FileOperations
         if (!in_array($algorithm, hash_algos(), true)) {
             throw new FileAccessException("Unsupported checksum algorithm: {$algorithm}");
         }
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File not found at $this->filePath.");
-        }
+        $this->assertExists("File not found at $this->filePath.");
 
         $fileHash = FlysystemHelper::checksum($this->filePath, $algorithm);
 
@@ -605,9 +593,7 @@ class FileOperations
      */
     public function visibility(): ?string
     {
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File not found at $this->filePath.");
-        }
+        $this->assertExists("File not found at $this->filePath.");
 
         return FlysystemHelper::visibility($this->filePath);
     }
@@ -670,6 +656,13 @@ class FileOperations
         $this->audit($action, ['path' => $this->filePath, $label => $value]);
 
         return $this;
+    }
+
+    private function assertExists(string $message): void
+    {
+        if (!$this->exists()) {
+            throw new FileNotFoundException($message);
+        }
     }
 
     private function assertLocalOperation(string $operation): void
