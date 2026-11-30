@@ -112,7 +112,7 @@ final readonly class SafeSymlinkManager
         $expectedTarget = $this->resolveExpectedTarget($expectedTarget);
         $linked = is_link($link);
         $exists = $linked || file_exists($link);
-        $resolved = $linked ? realpath($link) : false;
+        $resolved = $linked ? $this->canonicalPath($link) : false;
         $broken = $linked && ($resolved === false || !file_exists($resolved));
 
         return new SymlinkStatus(
@@ -161,7 +161,7 @@ final readonly class SafeSymlinkManager
      */
     private function canonicalExistingTarget(string $target): string
     {
-        $resolved = realpath($target);
+        $resolved = $this->canonicalPath($target);
         if ($resolved === false) {
             throw new PolicyViolationException(sprintf('Symlink target does not resolve: %s', $target));
         }
@@ -182,12 +182,23 @@ final readonly class SafeSymlinkManager
             throw new \InvalidArgumentException($label . ' must be a non-empty local filesystem path.');
         }
 
-        $resolved = realpath($root);
+        $resolved = $this->canonicalPath($root);
         if ($resolved === false || !is_dir($resolved)) {
             throw new \InvalidArgumentException($label . ' must reference an existing directory.');
         }
 
         return $this->nativePath($resolved);
+    }
+
+    private function canonicalPath(string $path): string|false
+    {
+        $resolved = realpath($path);
+        // Windows can return a link's stored 8.3 target spelling on the first resolution.
+        if (PHP_OS_FAMILY === 'Windows' && $resolved !== false) {
+            return realpath($resolved);
+        }
+
+        return $resolved;
     }
 
     private function comparisonKey(string $path): string
@@ -214,8 +225,8 @@ final readonly class SafeSymlinkManager
 
     private function linkMatchesTarget(string $link, string $target): bool
     {
-        $resolvedLink = realpath($link);
-        $resolvedTarget = realpath($target);
+        $resolvedLink = $this->canonicalPath($link);
+        $resolvedTarget = $this->canonicalPath($target);
         if ($resolvedLink !== false && $resolvedTarget !== false) {
             return $this->samePath($resolvedLink, $resolvedTarget);
         }
@@ -267,7 +278,7 @@ final readonly class SafeSymlinkManager
             throw new \RuntimeException(sprintf('Symlink target does not exist: %s', $target));
         }
 
-        $ancestor = realpath($this->nearestExistingAncestor($target));
+        $ancestor = $this->canonicalPath($this->nearestExistingAncestor($target));
         if ($ancestor === false) {
             throw new PolicyViolationException(sprintf('Unable to resolve symlink target ancestor: %s', $target));
         }
@@ -314,7 +325,7 @@ final readonly class SafeSymlinkManager
         $candidateKey = $this->comparisonKey($candidate);
         if (!$this->samePath($alias, $root) && ($candidateKey === $aliasKey || str_starts_with($candidateKey, $this->rootPrefix($aliasKey)))) {
             clearstatcache(true, $alias);
-            $resolvedAlias = realpath($alias);
+            $resolvedAlias = $this->canonicalPath($alias);
             if ($resolvedAlias === false || !$this->samePath($resolvedAlias, $root)) {
                 throw new PolicyViolationException($label . ' configured root alias changed.');
             }
@@ -362,7 +373,7 @@ final readonly class SafeSymlinkManager
     private function resolveLinkPath(string $link, bool $requireParent): string
     {
         $link = $this->resolveCandidate($link, $this->linkRoot, $this->linkRootAlias, 'Symlink path', false);
-        $parent = realpath(dirname($link));
+        $parent = $this->canonicalPath(dirname($link));
         if ($parent === false) {
             if (!$requireParent && !is_link($link) && !file_exists($link)) {
                 return $link;
