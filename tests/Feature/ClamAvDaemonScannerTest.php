@@ -144,7 +144,7 @@ function stopFakeClamd(array $server): void
     }
 
     $status = proc_get_status($server['process']);
-    if (is_array($status) && ($status['running'] ?? false)) {
+    if ($status['running']) {
         proc_terminate($server['process']);
     }
     proc_close($server['process']);

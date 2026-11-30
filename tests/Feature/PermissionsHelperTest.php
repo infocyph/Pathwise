@@ -70,9 +70,19 @@ test('it sets file ownership', function () {
         return;
     }
 
-    $originalOwner = posix_getpwuid(fileowner($this->tempFilePath))['name'] ?? null;
+    $ownerId = fileowner($this->tempFilePath);
+    if ($ownerId === false) {
+        throw new RuntimeException('Unable to resolve fixture owner ID.');
+    }
+    $originalOwner = posix_getpwuid($ownerId)['name'] ?? null;
+    if ($originalOwner === null) {
+        throw new RuntimeException('Unable to resolve fixture owner name.');
+    }
     PermissionsHelper::setOwnership($this->tempFilePath, $originalOwner);
     $ownership = PermissionsHelper::getOwnership($this->tempFilePath);
+    if ($ownership === null) {
+        throw new RuntimeException('Unable to read fixture ownership.');
+    }
     expect($ownership['owner'])->toBe($originalOwner);
 });
 

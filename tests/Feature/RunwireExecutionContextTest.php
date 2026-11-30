@@ -104,7 +104,12 @@ test('explicit Fiber forwarding is required, and nested bindings restore in fina
         });
         $fiber->start();
 
-        return $fiber->getReturn();
+        $returned = $fiber->getReturn();
+        if (!is_int($returned)) {
+            throw new RuntimeException('Fiber did not return the expected size.');
+        }
+
+        return $returned;
     });
     expect($size)->toBe(16)
         ->and($processor->prepareDownload($this->runwireFile)->size)->toBe(16);
@@ -214,6 +219,9 @@ test('real Runwire coroutine scopes support explicit intermediary forwarding and
         ->and($childResult)->toBe(16)
         ->and($request->completed())->toBeFalse();
 
+    if (!$execution instanceof RunwireExecutionContext) {
+        throw new RuntimeException('Coroutine did not initialize its execution context.');
+    }
     expect(fn () => $download->withRunwire(
         $execution,
         fn (DownloadProcessor $bound): int => $bound->prepareDownload($this->runwireFile)->size,
@@ -274,6 +282,9 @@ test('writer contention waits allow the host coroutine to release its lock', fun
     );
     $request = RequestContext::create($runtime);
     $holder = fopen($this->runwireFile, 'c+');
+    if (!is_resource($holder)) {
+        throw new RuntimeException('Unable to open lock fixture.');
+    }
     flock($holder, LOCK_EX);
     $writer = new \Infocyph\Pathwise\FileManager\SafeFileWriter($this->runwireFile);
     try {
@@ -312,7 +323,7 @@ test('watcher intervals permit host progress and propagate request cancellation'
             });
             \Infocyph\Pathwise\PathwiseFacade::watch(
                 $this->runwireRoot,
-                static function ($diff) use ($request, &$observed): void {
+                static function (\Infocyph\Pathwise\Results\SnapshotDiff $diff) use ($request, &$observed): void {
                     $observed = $diff->created !== [];
                     $request->cancel(CancellationReason::HOST_CANCELLED);
                 },
@@ -338,9 +349,16 @@ test('benchmark revision selection overrides optimized Composer maps and rejects
         $process = new \Symfony\Component\Process\Process($command);
         $process->mustRun();
         $loaded = json_decode($process->getOutput(), true, 512, JSON_THROW_ON_ERROR);
+        $resolvedRoot = realpath($root);
+        if (!is_array($loaded) || !is_string($resolvedRoot)) {
+            throw new RuntimeException('Invalid benchmark source verification report.');
+        }
         expect($loaded)->toHaveCount(2);
         foreach ($loaded as $entry) {
-            expect(str_starts_with($entry['file'], realpath($root) . DIRECTORY_SEPARATOR))->toBeTrue();
+            if (!is_array($entry) || !is_string($entry['file'] ?? null)) {
+                throw new RuntimeException('Invalid benchmark source entry.');
+            }
+            expect(str_starts_with($entry['file'], $resolvedRoot . DIRECTORY_SEPARATOR))->toBeTrue();
         }
         unlink($directory . DIRECTORY_SEPARATOR . 'PublicFileResolver.php');
         $process = new \Symfony\Component\Process\Process($command);
@@ -354,18 +372,36 @@ test('benchmark revision selection overrides optimized Composer maps and rejects
 
 test('HTTP load clients discard an expired warmup connection before measurement', function (): void {
     $server = stream_socket_server('tcp://127.0.0.1:0');
-    $port = substr(strrchr(stream_socket_get_name($server, false), ':'), 1);
+    if (!is_resource($server)) {
+        throw new RuntimeException('Unable to create HTTP fixture server.');
+    }
+    $address = stream_socket_get_name($server, false);
+    $portSuffix = is_string($address) ? strrchr($address, ':') : false;
+    if ($portSuffix === false) {
+        fclose($server);
+
+        throw new RuntimeException('Unable to resolve HTTP fixture port.');
+    }
+    $port = substr($portSuffix, 1);
     $output = $this->runwireRoot . DIRECTORY_SEPARATOR . 'http-client.json';
     $process = proc_open([
         PHP_BINARY, dirname(__DIR__) . '/Support/PathwiseHostLoad.php', '--client', $port, $output, '0',
     ], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $output . '.log', 'a']], $pipes);
+    if (!is_resource($process)) {
+        fclose($server);
+
+        throw new RuntimeException('Unable to start HTTP fixture client.');
+    }
     $connection = null;
     $respond = static function ($socket, bool $expire = false): bool {
+        if (!is_resource($socket)) {
+            throw new RuntimeException('Invalid HTTP fixture connection.');
+        }
         $line = fgets($socket);
         if ($line === false) {
             return false;
         }
-        $path = explode(' ', $line)[1];
+        $path = explode(' ', $line)[1] ?? '';
         while (($header = fgets($socket)) !== "\r\n") {
             if ($header === false) {
                 throw new RuntimeException('Synthetic HTTP request headers were incomplete.');
@@ -376,6 +412,7 @@ test('HTTP load clients discard an expired warmup connection before measurement'
             '/small' => str_repeat('matched-pathwise-download-', 32),
             '/large' => $large,
             '/range' => substr($large, 4099, 8190),
+            default => throw new RuntimeException('Unexpected HTTP fixture request path.'),
         };
         $status = $path === '/range' ? 206 : 200;
         $response = "HTTP/1.1 {$status} OK\r\nContent-Length: " . strlen($body) . "\r\n\r\n" . $body;
@@ -395,25 +432,41 @@ test('HTTP load clients discard an expired warmup connection before measurement'
     };
     try {
         $connection = stream_socket_accept($server, 5);
+        if (!is_resource($connection)) {
+            throw new RuntimeException('HTTP fixture warmup connection failed.');
+        }
         stream_set_timeout($connection, 5);
         for ($warm = 0; $warm < 101; $warm++) {
             expect($respond($connection, $warm === 100))->toBeTrue();
         }
         stream_set_timeout($pipes[1], 5);
-        expect(trim(fgets($pipes[1])))->toBe('ready');
+        $ready = fgets($pipes[1]);
+        if ($ready === false) {
+            throw new RuntimeException('HTTP fixture client did not report readiness.');
+        }
+        expect(trim($ready))->toBe('ready');
         fclose($connection);
         $connection = null;
         fwrite($pipes[0], (hrtime(true) + 200_000_000) . "\n");
         fclose($pipes[0]);
         $connection = stream_socket_accept($server, 5);
-        expect($connection)->toBeResource();
+        if (!is_resource($connection)) {
+            throw new RuntimeException('HTTP fixture measurement connection failed.');
+        }
         stream_set_timeout($connection, 5);
         $measured = 0;
         while ($respond($connection)) {
             $measured++;
         }
         expect(proc_close($process))->toBe(0);
-        $result = json_decode(file_get_contents($output), true, 512, JSON_THROW_ON_ERROR);
+        $report = file_get_contents($output);
+        if ($report === false) {
+            throw new RuntimeException('Unable to read HTTP fixture report.');
+        }
+        $result = json_decode($report, true, 512, JSON_THROW_ON_ERROR);
+        if (!is_array($result) || !array_key_exists('error', $result) || !is_array($result['latencies'] ?? null)) {
+            throw new RuntimeException('Invalid HTTP fixture report.');
+        }
         expect($result['error'])->toBeNull()->and($result['latencies'])->not->toBeEmpty()->toHaveCount($measured);
     } finally {
         if (is_resource($process)) {
@@ -456,6 +509,9 @@ test('cancellation of a cooperative lock wait preserves the existing file and ho
     $runtime = RuntimeContext::fromCapabilities(new RuntimeCapabilities(RuntimeDriver::NATIVE, supportsRunwireCoroutines: true), 'cancel-lock');
     $request = RequestContext::create($runtime);
     $holder = fopen($this->runwireFile, 'c+');
+    if (!is_resource($holder)) {
+        throw new RuntimeException('Unable to open lock fixture.');
+    }
     flock($holder, LOCK_EX);
     $writer = new \Infocyph\Pathwise\FileManager\SafeFileWriter($this->runwireFile);
     try {
@@ -521,7 +577,7 @@ test('a committed extraction remains successful when its host request is cancell
                 return true;
             },
         );
-        expect($result)->toBeTrue()->and(file_get_contents($output . DIRECTORY_SEPARATOR . 'done.txt'))->toBe('committed');
+        expect($result)->toBe(true)->and(file_get_contents($output . DIRECTORY_SEPARATOR . 'done.txt'))->toBe('committed');
     } finally {
         (new \Infocyph\Pathwise\DirectoryManager\DirectoryOperations($output))->delete(true);
     }

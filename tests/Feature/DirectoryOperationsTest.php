@@ -96,7 +96,13 @@ test('can list directory contents', function () {
     file_put_contents($file2, 'example content');
 
     $contents = $this->directoryOperations->listContents();
-    $contents = array_map(fn($path) => realpath($path), $contents);
+    $contents = array_map(static function (array|string $path): string|false {
+        if (!is_string($path)) {
+            throw new RuntimeException('Expected a plain directory entry.');
+        }
+
+        return realpath($path);
+    }, $contents);
 
     expect($contents)->toContain(realpath($file1), realpath($file2));
 });
@@ -107,6 +113,9 @@ test('can list directory contents with details', function () {
 
     $contents = $this->directoryOperations->listContents(true);
     $fileInfo = $contents[0];
+    if (!is_array($fileInfo)) {
+        throw new RuntimeException('Expected detailed directory metadata.');
+    }
 
     expect($fileInfo)
         ->toHaveKeys(['path', 'type', 'size', 'permissions', 'last_modified'])
@@ -197,7 +206,7 @@ test('finds files based on criteria', function () {
 
     expect($foundFiles)
         ->toHaveCount(1)
-        ->and($foundFiles[0])->toEndWith(basename($file1));
+        ->and($foundFiles[0])->toBe(realpath($file1));
 });
 
 test('it syncs directory and returns diff report', function () {

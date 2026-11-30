@@ -79,6 +79,9 @@ test('it retrieves file timestamps', function () {
 
 test('it retrieves human-readable file timestamps', function () {
     $timestamps = MetadataHelper::getHumanReadableTimestamps($this->tempFilePath);
+    if ($timestamps === null) {
+        throw new RuntimeException('Expected file timestamps.');
+    }
     expect($timestamps)->toHaveKeys(['created', 'modified', 'accessed']);
     expect($timestamps['created'])->toMatch('/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/');
 });

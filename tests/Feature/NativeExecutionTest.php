@@ -294,6 +294,9 @@ test('native ZIP resolves relative and leading dash destinations before changing
     mkdir($source);
     file_put_contents($source . DIRECTORY_SEPARATOR . 'input.txt', 'zip-operand');
     $previous = getcwd();
+    if ($previous === false) {
+        throw new RuntimeException('Unable to resolve working directory.');
+    }
     chdir($this->nativeRoot);
     try {
         foreach (['relative.zip', '-archive.zip'] as $name) {

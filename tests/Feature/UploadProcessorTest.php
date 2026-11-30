@@ -686,9 +686,6 @@ test('remote image inspection rejects incomplete or oversized streams and cleans
     $this->uploadProcessor->setValidationSettings(['image/png'], 1024);
     $source = $this->uploadDir . DIRECTORY_SEPARATOR . 'image.part';
     $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a+1sAAAAASUVORK5CYII=', true);
-    if (!is_string($image)) {
-        throw new RuntimeException('Invalid test image.');
-    }
     file_put_contents($source, $image);
     $this->uploadProcessor->processChunkUpload([
         'error' => UPLOAD_ERR_OK,
