@@ -19,7 +19,8 @@
     },
     "require-dev": {
         "infocyph/phpforge": "dev-main@dev",
-        "infocyph/runwire": "^4.0.1"
+        "infocyph/runwire": "^4.0.1",
+        "phpseclib/phpseclib": "^4.0.4"
     },
     "conflict": {
         "league/mime-type-detection": "<1.17"
@@ -39,9 +40,9 @@
         "league/flysystem-memory": "required for in-memory adapter support.",
         "league/flysystem-path-prefixing": "required for path-prefixing adapter wrapper support.",
         "league/flysystem-read-only": "required for read-only adapter wrapper support.",
-        "league/flysystem-sftp-v3": "required for SFTP (v3) adapter support.",
         "league/flysystem-webdav": "required for WebDAV adapter support.",
-        "league/flysystem-ziparchive": "required for ZipArchive adapter support."
+        "league/flysystem-ziparchive": "required for ZipArchive adapter support.",
+        "phpseclib/phpseclib": "^4.0.4 for the optional native SFTP adapter."
     },
     "minimum-stability": "stable",
     "prefer-stable": true,

@@ -43,7 +43,7 @@ Optional adapter packages (choose per driver):
 * Azure Blob Storage: ``league/flysystem-azure-blob-storage``
 * Google Cloud Storage: ``league/flysystem-google-cloud-storage``
 * MongoDB GridFS: ``league/flysystem-gridfs``
-* SFTP: ``league/flysystem-sftp-v3``
+* SFTP (Pathwise native adapter): ``phpseclib/phpseclib`` 4.0.4+
 * FTP: ``league/flysystem-ftp``
 * WebDAV: ``league/flysystem-webdav``
 * ZIP archive: ``league/flysystem-ziparchive``

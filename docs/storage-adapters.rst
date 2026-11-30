@@ -73,15 +73,15 @@ Pathwise maps these Flysystem driver keys:
      - ``league/flysystem-google-cloud-storage``
    * - ``mongodb-gridfs``
      - ``league/flysystem-gridfs``
-   * - ``sftp-v3``
-     - ``league/flysystem-sftp-v3``
+   * - ``sftp`` (Pathwise native exception)
+     - ``phpseclib/phpseclib`` 4.0.4+
    * - ``webdav``
      - ``league/flysystem-webdav``
    * - ``ziparchive``
      - ``league/flysystem-ziparchive``
 
 Aliases such as ``s3``/``aws``, ``memory``, ``readonly``, ``gcs``, ``azure``,
-``sftp3`` and ``zip`` normalize to the canonical driver names.
+and ``zip`` normalize to the canonical driver names.
 Optional adapter packages stay optional. If a selected adapter class is not
 installed, Pathwise returns an explicit install/configuration error rather than
 silently falling back.
@@ -89,13 +89,62 @@ silently falling back.
 SFTP 4.3 Migration
 ------------------
 
-The retired ``sftp-v2`` and ``sftp2`` driver names now fail explicitly, including
-in context-scoped factories. The historical v2 package was
-``league/flysystem-sftp``, not ``league/flysystem-sftp-v2``.
-Do not alias these names to another driver. The existing v3 integration uses
-phpseclib 3; its presence in the metadata is not security qualification.
-Use a maintained, advisory-clean adapter with verified host keys, and validate
-its dependency graph and remote behavior before production use.
+Pathwise 4.3 retires ``sftp-v2``, ``sftp2``, ``sftp-v3`` and ``sftp3``.
+These names fail explicitly instead of silently changing authentication or
+constructor semantics. Remove the old Flysystem SFTP packages and install:
+
+.. code-block:: bash
+
+   composer require phpseclib/phpseclib:^4.0.4
+
+Native adapter exception (temporary)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The canonical ``sftp`` driver is an intentional exception to Pathwise's
+upstream Flysystem adapter policy. The upstream v3 adapter requires
+phpseclib 3, which cannot coexist in one Composer graph with consumers of
+phpseclib 4 (including Epicrypt). Pathwise implements only the Flysystem
+adapter boundary; phpseclib 4 provides the SSH/SFTP protocol, authentication
+and cryptography. The native adapter may be replaced by a maintained upstream
+Flysystem adapter once it supports phpseclib 4 and passes equivalent
+security, stream, failure, visibility and performance qualification.
+Application code should use the ``sftp`` driver or FilesystemOperator,
+not depend on the concrete native adapter.
+
+.. code-block:: php
+
+   use Infocyph\Pathwise\Storage\StorageFactory;
+
+   $filesystem = StorageFactory::createFilesystem([
+       'driver' => 'sftp',
+       'constructor' => [
+           'storage.example.com', 'account', $passwordOrPrivateKey,
+           $trustedSha256HostFingerprint, '/data', 22, 10,
+       ],
+   ]);
+
+The credential is a password or a phpseclib 4 PrivateKey object (load
+encrypted keys using PublicKeyLoader in application bootstrap). Supply
+an independently verified OpenSSH SHA256 host fingerprint
+(``SHA256:...``); the adapter checks it before authenticating. There is
+no trust-on-first-use fallback. Use one server-enforced confined account
+per tenant; the configured absolute root is a logical prefix, not a
+server-side jail. Do not allow other writers to introduce symlinks or
+replace directories in that namespace. The adapter is synchronous and
+instance-scoped; do not share one connection across concurrent coroutines.
+
+phpseclib 4 uses native exceptions for failures and void mutation
+methods. The adapter preserves these exceptions as the cause of
+Flysystem operation exceptions; only an explicit no-such-file response
+is interpreted as absence. No failed mutation is automatically retried.
+Move does not delete an existing destination to force a rename. Remote
+atomicity is limited by the server protocol and implementation.
+Stream reads spool into seekable php://temp storage; large transfers
+spill to disk. Callers own returned streams and retain ownership of
+input streams. MIME detection reads a bounded prefix. Root deletion is
+rejected; recursive listing does not descend into symbolic links.
+Configure a restrictive server umask; chmod after creation cannot
+guarantee atomic visibility on arbitrary servers.
 
 Prebuilt Adapter Example
 ------------------------
