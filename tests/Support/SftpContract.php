@@ -32,7 +32,7 @@ function sftpRequire(bool $condition, string $message): void
 
 $password = sftpEnvironment('PATHWISE_SFTP_PASSWORD');
 $fingerprint = sftpEnvironment('PATHWISE_SFTP_FINGERPRINT');
-$key = file_get_contents(sftpEnvironment('PATHWISE_SFTP_KEY'));
+$key = stream_get_contents(STDIN);
 if (!is_string($key)) {
     throw new RuntimeException('Unable to read fixture key.');
 }
@@ -83,7 +83,7 @@ try {
     $digest = hash_final($expected);
     rewind($input);
     $filesystem->writeStream('nested/large.bin', $input);
-    sftpRequire(is_resource($input), 'Caller-owned input was closed.');
+    sftpRequire(ftell($input) === 5242880, 'Caller-owned input is unavailable or incomplete.');
     $output = $filesystem->readStream('nested/large.bin');
     try {
         sftpRequire(ftell($output) === 0, 'Returned stream not rewound.');
@@ -94,6 +94,7 @@ try {
         fclose($output);
     }
 } finally {
+    /** @psalm-var resource|closed-resource $input */
     if (is_resource($input)) {
         fclose($input);
     }

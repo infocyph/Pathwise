@@ -34,13 +34,17 @@ use phpseclib4\Net\SFTP;
  */
 final class SftpAdapter implements FilesystemAdapter
 {
-    private const int NO_SUCH_FILE = 2;
-    private const int REGULAR_FILE = 1;
     private const int DIRECTORY = 2;
 
-    private ?SFTP $connection = null;
-    private readonly string $root;
+    private const int NO_SUCH_FILE = 2;
+
+    private const int REGULAR_FILE = 1;
+
     private readonly PortableVisibilityConverter $permissions;
+
+    private readonly string $root;
+
+    private ?SFTP $connection = null;
 
     /**
      * @throws \InvalidArgumentException
@@ -71,74 +75,36 @@ final class SftpAdapter implements FilesystemAdapter
     }
 
     #[\Override]
-    public function fileExists(string $path): bool
+    public function copy(string $source, string $destination, Config $config): void
     {
+        $stream = null;
+
         try {
-            return ($this->statOrNull($path)['type'] ?? null) === self::REGULAR_FILE;
-        } catch (\Throwable $exception) {
-            throw UnableToCheckFileExistence::forLocation($path, $exception);
-        }
-    }
-
-    #[\Override]
-    public function directoryExists(string $path): bool
-    {
-        try {
-            return ($this->statOrNull($path)['type'] ?? null) === self::DIRECTORY;
-        } catch (\Throwable $exception) {
-            throw UnableToCheckDirectoryExistence::forLocation($path, $exception);
-        }
-    }
-
-    #[\Override]
-    public function write(string $path, string $contents, Config $config): void
-    {
-        $this->upload($path, $contents, $config);
-    }
-
-    /** @param resource $contents */
-    #[\Override]
-    public function writeStream(string $path, $contents, Config $config): void
-    {
-        $this->upload($path, $contents, $config);
-    }
-
-    #[\Override]
-    public function read(string $path): string
-    {
-        try {
-            $size = $this->fileSize($path)->fileSize();
-            $contents = $this->client()->get($this->location($path));
-            if (!is_string($contents) || strlen($contents) !== $size) {
-                throw new \RuntimeException('Incomplete SFTP read.');
+            $stream = $this->readStream($source);
+            if ($config->get(Config::OPTION_VISIBILITY) === null && $config->get(Config::OPTION_RETAIN_VISIBILITY, true)) {
+                $config = $config->withSetting(Config::OPTION_VISIBILITY, $this->visibility($source)->visibility());
             }
-
-            return $contents;
+            $this->writeStream($destination, $stream, $config);
         } catch (\Throwable $exception) {
-            throw UnableToReadFile::fromLocation($path, 'SFTP read failed.', $exception);
+            throw UnableToCopyFile::fromLocationTo($source, $destination, $exception);
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
         }
     }
 
-    /** @return resource */
     #[\Override]
-    public function readStream(string $path)
+    public function createDirectory(string $path, Config $config): void
     {
-        $stream = fopen('php://temp', 'w+b');
-        if (!is_resource($stream)) {
-            throw UnableToReadFile::fromLocation($path, 'Unable to allocate SFTP stream.');
-        }
         try {
-            $size = $this->fileSize($path)->fileSize();
-            $this->client()->get($this->location($path), $stream);
-            if (ftell($stream) !== $size || !rewind($stream)) {
-                throw new \RuntimeException('Incomplete SFTP stream.');
-            }
-
-            return $stream;
+            $visibility = $config->get(Config::OPTION_DIRECTORY_VISIBILITY, $config->get(Config::OPTION_VISIBILITY));
+            $mode = is_string($visibility)
+                ? $this->permissions->forDirectory($visibility)
+                : $this->permissions->defaultForDirectories();
+            $this->client()->mkdir($this->location($path), $mode, true);
         } catch (\Throwable $exception) {
-            fclose($stream);
-
-            throw UnableToReadFile::fromLocation($path, 'SFTP stream read failed.', $exception);
+            throw UnableToCreateDirectory::atLocation($path, 'SFTP directory creation failed.', $exception);
         }
     }
 
@@ -175,16 +141,130 @@ final class SftpAdapter implements FilesystemAdapter
     }
 
     #[\Override]
-    public function createDirectory(string $path, Config $config): void
+    public function directoryExists(string $path): bool
     {
         try {
-            $visibility = $config->get(Config::OPTION_DIRECTORY_VISIBILITY, $config->get(Config::OPTION_VISIBILITY));
-            $mode = is_string($visibility)
-                ? $this->permissions->forDirectory($visibility)
-                : $this->permissions->defaultForDirectories();
-            $this->client()->mkdir($this->location($path), $mode, true);
+            return ($this->statOrNull($path)['type'] ?? null) === self::DIRECTORY;
         } catch (\Throwable $exception) {
-            throw UnableToCreateDirectory::atLocation($path, 'SFTP directory creation failed.', $exception);
+            throw UnableToCheckDirectoryExistence::forLocation($path, $exception);
+        }
+    }
+
+    #[\Override]
+    public function fileExists(string $path): bool
+    {
+        try {
+            return ($this->statOrNull($path)['type'] ?? null) === self::REGULAR_FILE;
+        } catch (\Throwable $exception) {
+            throw UnableToCheckFileExistence::forLocation($path, $exception);
+        }
+    }
+
+    #[\Override]
+    public function fileSize(string $path): FileAttributes
+    {
+        return $this->metadata($path, FileAttributes::ATTRIBUTE_FILE_SIZE);
+    }
+
+    #[\Override]
+    public function lastModified(string $path): FileAttributes
+    {
+        return $this->metadata($path, FileAttributes::ATTRIBUTE_LAST_MODIFIED);
+    }
+
+    /** @return iterable<StorageAttributes> */
+    #[\Override]
+    public function listContents(string $path, bool $deep): iterable
+    {
+        try {
+            foreach ($this->client()->rawlist($this->location($path)) as $name => $stat) {
+                $name = (string) $name;
+                if ($name === '.' || $name === '..') {
+                    continue;
+                }
+                $entry = $this->listingEntry($path, $name, $stat);
+                if ($entry === null) {
+                    continue;
+                }
+                yield $entry;
+                if ($deep && $entry->isDir()) {
+                    yield from $this->listContents($entry->path(), true);
+                }
+            }
+        } catch (\Throwable $exception) {
+            throw UnableToListContents::atLocation($path, $deep, $exception);
+        }
+    }
+
+    #[\Override]
+    public function mimeType(string $path): FileAttributes
+    {
+        try {
+            $sample = $this->client()->get($this->location($path), null, 0, 8192);
+            $mime = new \finfo(FILEINFO_MIME_TYPE)->buffer($sample);
+            if (!is_string($mime)) {
+                throw new \RuntimeException('Unable to detect SFTP MIME type.');
+            }
+
+            return new FileAttributes($path, mimeType: $mime);
+        } catch (\Throwable $exception) {
+            throw UnableToRetrieveMetadata::mimeType($path, 'SFTP MIME detection failed.', $exception);
+        }
+    }
+
+    #[\Override]
+    public function move(string $source, string $destination, Config $config): void
+    {
+        try {
+            $from = $this->location($source, false);
+            $to = $this->location($destination, false);
+            if ($from === $to) {
+                return;
+            }
+            $this->ensureParent($destination, $config);
+            $this->client()->rename($from, $to);
+        } catch (\Throwable $exception) {
+            throw UnableToMoveFile::fromLocationTo($source, $destination, $exception);
+        }
+    }
+
+    #[\Override]
+    public function read(string $path): string
+    {
+        try {
+            $size = $this->fileSize($path)->fileSize();
+            $contents = $this->client()->get($this->location($path));
+            if (strlen($contents) !== $size) {
+                throw new \RuntimeException('Incomplete SFTP read.');
+            }
+
+            return $contents;
+        } catch (\Throwable $exception) {
+            throw UnableToReadFile::fromLocation($path, 'SFTP read failed.', $exception);
+        }
+    }
+
+    /** @return resource */
+    #[\Override]
+    public function readStream(string $path)
+    {
+        $stream = fopen('php://temp', 'w+b');
+        if (!is_resource($stream)) {
+            throw UnableToReadFile::fromLocation($path, 'Unable to allocate SFTP stream.');
+        }
+
+        try {
+            $size = $this->fileSize($path)->fileSize();
+            $this->client()->get($this->location($path), $stream);
+            if (ftell($stream) !== $size || !rewind($stream)) {
+                throw new \RuntimeException('Incomplete SFTP stream.');
+            }
+
+            return $stream;
+        } catch (\Throwable $exception) {
+            fclose($stream);
+
+            throw UnableToReadFile::fromLocation($path, 'SFTP stream read failed.', $exception);
         }
     }
 
@@ -208,98 +288,31 @@ final class SftpAdapter implements FilesystemAdapter
     }
 
     #[\Override]
-    public function mimeType(string $path): FileAttributes
+    public function write(string $path, string $contents, Config $config): void
     {
-        try {
-            $sample = $this->client()->get($this->location($path), null, 0, 8192);
-            $mime = is_string($sample) ? (new \finfo(FILEINFO_MIME_TYPE))->buffer($sample) : false;
-            if (!is_string($mime)) {
-                throw new \RuntimeException('Unable to detect SFTP MIME type.');
-            }
+        $this->upload($path, $contents, $config);
+    }
 
-            return new FileAttributes($path, mimeType: $mime);
-        } catch (\Throwable $exception) {
-            throw UnableToRetrieveMetadata::mimeType($path, 'SFTP MIME detection failed.', $exception);
+    /** @param resource $contents */
+    #[\Override]
+    public function writeStream(string $path, $contents, Config $config): void
+    {
+        $this->upload($path, $contents, $config);
+    }
+
+    /** @throws \InvalidArgumentException */
+    private static function validatePath(string $path): string
+    {
+        if (str_contains($path, "\0") || str_contains($path, '\\') || str_starts_with($path, '/')) {
+            throw new \InvalidArgumentException('Invalid SFTP relative path.');
         }
-    }
-
-    #[\Override]
-    public function lastModified(string $path): FileAttributes
-    {
-        return $this->metadata($path, FileAttributes::ATTRIBUTE_LAST_MODIFIED);
-    }
-
-    #[\Override]
-    public function fileSize(string $path): FileAttributes
-    {
-        return $this->metadata($path, FileAttributes::ATTRIBUTE_FILE_SIZE);
-    }
-
-    /** @return iterable<StorageAttributes> */
-    #[\Override]
-    public function listContents(string $path, bool $deep): iterable
-    {
-        try {
-            foreach ($this->client()->rawlist($this->location($path)) as $name => $stat) {
-                $name = (string) $name;
-                if ($name === '.' || $name === '..') {
-                    continue;
-                }
-                if ($name === '' || str_contains($name, '/')) {
-                    throw new \RuntimeException('Invalid SFTP listing entry.');
-                }
-                $child = ltrim($path . '/' . self::validatePath($name), '/');
-                if (!is_array($stat)) {
-                    throw new \RuntimeException('Invalid SFTP listing metadata.');
-                }
-                $type = $stat['type'] ?? null;
-                if ($type === self::DIRECTORY) {
-                    yield new DirectoryAttributes($child);
-                    if ($deep) {
-                        yield from $this->listContents($child, true);
-                    }
-                } elseif ($type === self::REGULAR_FILE) {
-                    yield $this->attributes($child, $stat);
-                }
-            }
-        } catch (\Throwable $exception) {
-            throw UnableToListContents::atLocation($path, $deep, $exception);
-        }
-    }
-
-    #[\Override]
-    public function move(string $source, string $destination, Config $config): void
-    {
-        try {
-            $from = $this->location($source, false);
-            $to = $this->location($destination, false);
-            if ($from === $to) {
-                return;
-            }
-            $this->ensureParent($destination, $config);
-            $this->client()->rename($from, $to);
-        } catch (\Throwable $exception) {
-            throw UnableToMoveFile::fromLocationTo($source, $destination, $exception);
-        }
-    }
-
-    #[\Override]
-    public function copy(string $source, string $destination, Config $config): void
-    {
-        $stream = null;
-        try {
-            $stream = $this->readStream($source);
-            if ($config->get(Config::OPTION_VISIBILITY) === null && $config->get(Config::OPTION_RETAIN_VISIBILITY, true)) {
-                $config = $config->withSetting(Config::OPTION_VISIBILITY, $this->visibility($source)->visibility());
-            }
-            $this->writeStream($destination, $stream, $config);
-        } catch (\Throwable $exception) {
-            throw UnableToCopyFile::fromLocationTo($source, $destination, $exception);
-        } finally {
-            if (is_resource($stream)) {
-                fclose($stream);
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '.' || $segment === '..') {
+                throw new \InvalidArgumentException('Invalid SFTP path segment.');
             }
         }
+
+        return trim($path, '/');
     }
 
     /**
@@ -325,6 +338,7 @@ final class SftpAdapter implements FilesystemAdapter
             return $this->connection;
         }
         $client = new SFTP($this->host, $this->port, $this->timeout);
+
         try {
             $key = $client->getServerPublicHostKey();
             $encoded = is_string($key) ? explode(' ', $key, 2)[1] ?? '' : '';
@@ -348,13 +362,28 @@ final class SftpAdapter implements FilesystemAdapter
         return $this->connection = $client;
     }
 
-    /** @throws UnableToCreateDirectory */
+    /** @throws \League\Flysystem\FilesystemException */
     private function ensureParent(string $path, Config $config): void
     {
         $parent = dirname($path);
         if ($parent !== '.' && $parent !== '') {
             $this->createDirectory($parent, $config);
         }
+    }
+
+    /** @throws \RuntimeException|\InvalidArgumentException */
+    private function listingEntry(string $path, string $name, mixed $stat): ?StorageAttributes
+    {
+        if ($name === '' || str_contains($name, '/') || !is_array($stat)) {
+            throw new \RuntimeException('Invalid SFTP listing entry.');
+        }
+        $child = ltrim($path . '/' . self::validatePath($name), '/');
+
+        return match ($stat['type'] ?? null) {
+            self::DIRECTORY => new DirectoryAttributes($child),
+            self::REGULAR_FILE => $this->attributes($child, $stat),
+            default => null,
+        };
     }
 
     /** @throws \InvalidArgumentException */
@@ -418,20 +447,5 @@ final class SftpAdapter implements FilesystemAdapter
         } catch (\Throwable $exception) {
             throw UnableToWriteFile::atLocation($path, 'SFTP write failed.', $exception);
         }
-    }
-
-    /** @throws \InvalidArgumentException */
-    private static function validatePath(string $path): string
-    {
-        if (str_contains($path, "\0") || str_contains($path, '\\') || str_starts_with($path, '/')) {
-            throw new \InvalidArgumentException('Invalid SFTP relative path.');
-        }
-        foreach (explode('/', $path) as $segment) {
-            if ($segment === '.' || $segment === '..') {
-                throw new \InvalidArgumentException('Invalid SFTP path segment.');
-            }
-        }
-
-        return trim($path, '/');
     }
 }

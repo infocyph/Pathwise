@@ -253,9 +253,10 @@ jobs:
           tools: composer:v2
       - name: Install and audit native SFTP dependencies
         run: |
-          composer install --no-interaction --prefer-dist
-          composer audit
-          composer check-platform-reqs
+          composer require --no-update --no-interaction phpseclib/phpseclib:^4.0.4
+          composer update --no-dev --no-interaction --prefer-dist
+          composer audit --no-dev
+          composer check-platform-reqs --no-dev
       - name: Start isolated OpenSSH fixture
         run: |
           sudo apt-get update
@@ -273,10 +274,9 @@ jobs:
           sudo install -d -m 0700 -o pathwise-sftp -g pathwise-sftp /home/pathwise-sftp/data
           fingerprint=$(ssh-keygen -lf "$RUNNER_TEMP/pathwise-host.pub" | awk '{print $2}')
           echo "PATHWISE_SFTP_FINGERPRINT=$fingerprint" >> "$GITHUB_ENV"
-          echo "PATHWISE_SFTP_KEY=$RUNNER_TEMP/pathwise-client" >> "$GITHUB_ENV"
           sudo /usr/sbin/sshd -f /dev/null -o "HostKey=$RUNNER_TEMP/pathwise-host" -o ListenAddress=127.0.0.1 -o Port=2222 -o PasswordAuthentication=yes -o PubkeyAuthentication=yes -o UsePAM=no -o PermitRootLogin=no -o AllowUsers=pathwise-sftp -o 'Subsystem=sftp internal-sftp -u 077'
       - name: Exercise native SFTP contracts
-        run: php tests/Support/SftpContract.php
+        run: php tests/Support/SftpContract.php < "$RUNNER_TEMP/pathwise-client"
 
   release-stress:
     if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
