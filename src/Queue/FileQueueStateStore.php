@@ -13,6 +13,10 @@ use InvalidArgumentException;
  */
 final readonly class FileQueueStateStore
 {
+    /**
+     * @throws InvalidArgumentException
+     * @throws QueueException
+     */
     public function __construct(
         private string $queueFilePath,
         private int $maxQueueBytes,
@@ -24,6 +28,9 @@ final readonly class FileQueueStateStore
         $this->ensurePrivateQueueDirectory();
     }
 
+    /**
+     * @throws QueueException
+     */
     public function initialize(string $initialState): void
     {
         $this->withExclusiveLock(function () use ($initialState): void {
@@ -42,6 +49,7 @@ final readonly class FileQueueStateStore
      * @template T
      * @param callable(string): array{0: string, 1: T} $mutation
      * @return T
+     * @throws QueueException
      */
     public function mutate(callable $mutation): mixed
     {
@@ -53,11 +61,17 @@ final readonly class FileQueueStateStore
         });
     }
 
+    /**
+     * @throws QueueException
+     */
     public function read(): string
     {
         return $this->withSharedLock(fn(): string => $this->readStateUnlocked());
     }
 
+    /**
+     * @throws QueueException
+     */
     private function cleanupOrphanTemps(): void
     {
         $directory = dirname($this->queueFilePath);
@@ -79,6 +93,9 @@ final readonly class FileQueueStateStore
         }
     }
 
+    /**
+     * @throws QueueException
+     */
     private function ensurePrivateQueueDirectory(): void
     {
         $directory = dirname($this->queueFilePath);
@@ -99,6 +116,9 @@ final readonly class FileQueueStateStore
         return $this->queueFilePath . '.lock';
     }
 
+    /**
+     * @throws QueueException
+     */
     private function newTempPath(): string
     {
         try {
@@ -108,7 +128,10 @@ final readonly class FileQueueStateStore
         }
     }
 
-    /** @return resource */
+    /**
+     * @return resource
+     * @throws QueueException
+     */
     private function openLockStream(): mixed
     {
         $lockPath = $this->lockFilePath();
@@ -129,6 +152,9 @@ final readonly class FileQueueStateStore
         return $stream;
     }
 
+    /**
+     * @throws QueueException
+     */
     private function persistState(string $state): void
     {
         if (strlen($state) > $this->maxQueueBytes) {
@@ -173,6 +199,9 @@ final readonly class FileQueueStateStore
         }
     }
 
+    /**
+     * @throws QueueException
+     */
     private function readStateUnlocked(): string
     {
         if (!file_exists($this->queueFilePath)) {
@@ -206,6 +235,7 @@ final readonly class FileQueueStateStore
      * @template T
      * @param callable(): T $operation
      * @return T
+     * @throws QueueException
      */
     private function withExclusiveLock(callable $operation): mixed
     {
@@ -227,6 +257,7 @@ final readonly class FileQueueStateStore
      * @template T
      * @param callable(): T $operation
      * @return T
+     * @throws QueueException
      */
     private function withSharedLock(callable $operation): mixed
     {
@@ -244,6 +275,9 @@ final readonly class FileQueueStateStore
         }
     }
 
+    /**
+     * @throws QueueException
+     */
     private function writeFully(mixed $stream, string $contents): void
     {
         if (!is_resource($stream)) {
