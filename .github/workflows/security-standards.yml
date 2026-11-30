@@ -291,9 +291,37 @@ jobs:
           sudo install -d -m 0700 -o pathwise-sftp -g pathwise-sftp /home/pathwise-sftp/data
           fingerprint=$(ssh-keygen -lf "$RUNNER_TEMP/pathwise-host.pub" | awk '{print $2}')
           echo "PATHWISE_SFTP_FINGERPRINT=$fingerprint" >> "$GITHUB_ENV"
-          sudo /usr/sbin/sshd -f /dev/null -o "HostKey=$RUNNER_TEMP/pathwise-host" -o ListenAddress=127.0.0.1 -o Port=2222 -o PasswordAuthentication=yes -o PubkeyAuthentication=yes -o UsePAM=no -o PermitRootLogin=no -o AllowUsers=pathwise-sftp -o 'Subsystem=sftp internal-sftp -u 077'
+          cat > "$RUNNER_TEMP/pathwise-sshd.conf" <<EOF
+          HostKey $RUNNER_TEMP/pathwise-host
+          PidFile $RUNNER_TEMP/pathwise-sshd.pid
+          ListenAddress 127.0.0.1
+          Port 2222
+          PasswordAuthentication yes
+          PubkeyAuthentication yes
+          UsePAM no
+          PermitRootLogin no
+          AllowUsers pathwise-sftp
+          Subsystem sftp internal-sftp -u 077
+          EOF
+          sudo /usr/sbin/sshd -f "$RUNNER_TEMP/pathwise-sshd.conf"
       - name: Exercise native SFTP contracts
         run: php tests/Support/SftpContract.php < "$RUNNER_TEMP/pathwise-client"
+      - name: Verify outage and explicit recovery after OpenSSH restart
+        shell: bash
+        run: |
+          sudo kill "$(sudo cat "$RUNNER_TEMP/pathwise-sshd.pid")"
+          for attempt in {1..50}; do
+            if ! ss -H -ltn 'sport = :2222' | grep -q .; then break; fi
+            sleep 0.1
+          done
+          if ss -H -ltn 'sport = :2222' | grep -q .; then exit 1; fi
+          coproc SFTP_PROBE { timeout 90s php tests/Support/SftpContract.php --outage; }
+          probe_pid=$SFTP_PROBE_PID
+          read -r -t 30 -u "${SFTP_PROBE[0]}" result
+          test "$result" = outage-observed
+          sudo /usr/sbin/sshd -f "$RUNNER_TEMP/pathwise-sshd.conf"
+          printf 'server-restarted\n' >&"${SFTP_PROBE[1]}"
+          wait "$probe_pid"
 
   release-stress:
     if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')

@@ -156,8 +156,10 @@ Provider qualification
 The dedicated OpenSSH matrix exercises the native SFTP adapter on PHP 8.4,
 8.5 and 8.6, including password/key authentication, host-key rejection, bounded
 streaming, interrupted input recovery, listing, visibility, copy/move and
-mounted ZIP round trips. Real server outages and provider-specific performance
-require separate deployment qualification. Local, in-memory, read-only and
+mounted ZIP round trips. The hosted suite also stops and restarts its SSH
+listener to verify connection failure propagation and an explicit subsequent
+operation on the same adapter. Mid-flight remote mutation settlement and
+provider-specific performance require separate deployment qualification. Local, in-memory, read-only and
 path-prefixing contracts have hosted coverage; other optional driver entries
 identify available adapter packages, not blanket production certification.
 See :doc:`storage-contracts` for capability boundaries.

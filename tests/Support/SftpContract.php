@@ -37,6 +37,29 @@ function sftpRequire(bool $condition, string $message): void
 
 $password = sftpEnvironment('PATHWISE_SFTP_PASSWORD');
 $fingerprint = sftpEnvironment('PATHWISE_SFTP_FINGERPRINT');
+if (($argv[1] ?? '') === '--outage') {
+    $filesystem = StorageFactory::createFilesystem([
+        'driver' => 'sftp',
+        'constructor' => ['127.0.0.1', 'pathwise-sftp', $password, $fingerprint, '/home/pathwise-sftp/data', 2222, 3],
+    ]);
+
+    try {
+        $filesystem->fileExists('outage-recovery.txt');
+        throw new RuntimeException('Unavailable SFTP server was reported as a missing file.');
+    } catch (UnableToCheckFileExistence $exception) {
+        sftpRequire($exception->getPrevious() !== null, 'Outage exception lost its cause.');
+    }
+    fwrite(STDOUT, "outage-observed\n");
+    fflush(STDOUT);
+
+    sftpRequire(fgets(STDIN) === "server-restarted\n", 'Fixture restart was not confirmed.');
+    $filesystem->write('outage-recovery.txt', 'explicit recovery');
+    sftpRequire($filesystem->read('outage-recovery.txt') === 'explicit recovery', 'Recovery after server restart failed.');
+    $filesystem->delete('outage-recovery.txt');
+
+    return;
+}
+
 $key = stream_get_contents(STDIN);
 if (!is_string($key)) {
     throw new RuntimeException('Unable to read fixture key.');
