@@ -141,7 +141,11 @@ Move does not delete an existing destination to force a rename. Remote
 atomicity is limited by the server protocol and implementation.
 Stream reads spool into seekable php://temp storage; large transfers
 spill to disk. Callers own returned streams and retain ownership of
-input streams. MIME detection reads a bounded prefix. Root deletion is
+input streams. Resource uploads use bounded callbacks instead of relying on
+stream size metadata or buffering request streams in memory; writes verify
+remote size, and failed writes discard the connection before a subsequent
+operation. A failed write can leave partial remote data; reconcile it before
+retrying. MIME detection reads a bounded prefix. Root deletion is
 rejected; recursive listing does not descend into symbolic links.
 Configure a restrictive server umask; chmod after creation cannot
 guarantee atomic visibility on arbitrary servers.

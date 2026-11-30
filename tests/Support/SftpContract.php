@@ -6,6 +6,7 @@ use Infocyph\Pathwise\Storage\StorageFactory;
 use League\Flysystem\FilesystemException;
 use League\Flysystem\UnableToCheckDirectoryExistence;
 use League\Flysystem\UnableToMoveFile;
+use League\Flysystem\UnableToWriteFile;
 use League\Flysystem\Visibility;
 use phpseclib4\Crypt\PublicKeyLoader;
 
@@ -99,6 +100,32 @@ try {
         fclose($input);
     }
 }
+
+$pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+if ($pair === false) {
+    throw new RuntimeException('Unable to allocate non-seekable input fixture.');
+}
+[$reader, $writer] = $pair;
+try {
+    $bytes = 'non-seekable-input';
+    sftpRequire(fwrite($writer, $bytes) === strlen($bytes), 'Fixture write failed.');
+    sftpRequire(stream_socket_shutdown($writer, STREAM_SHUT_WR), 'Fixture EOF failed.');
+    $filesystem->writeStream('nested/non-seekable.txt', $reader);
+    sftpRequire(feof($reader), 'Input was not fully consumed.');
+    sftpRequire($filesystem->read('nested/non-seekable.txt') === $bytes, 'Non-seekable transfer failed.');
+} finally {
+    fclose($reader);
+    fclose($writer);
+}
+
+try {
+    $filesystem->write('nested/invalid.txt', 'must not publish', ['visibility' => 'invalid']);
+    throw new RuntimeException('Invalid visibility was accepted.');
+} catch (UnableToWriteFile) {
+    sftpRequire(!$filesystem->fileExists('nested/invalid.txt'), 'Invalid configuration mutated remote state.');
+}
+$filesystem->write('nested/empty.txt', '');
+sftpRequire($filesystem->read('nested/empty.txt') === '', 'Empty file failed.');
 
 $filesystem->copy('nested/text.txt', 'nested/copy.txt');
 $filesystem->move('nested/copy.txt', 'nested/moved.txt');

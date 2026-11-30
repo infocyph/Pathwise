@@ -413,6 +413,29 @@ final class SftpAdapter implements FilesystemAdapter
     }
 
     /**
+     * @param resource $stream
+     * @throws \Throwable
+     */
+    private function putStream(SFTP $client, string $location, mixed $stream): int
+    {
+        $size = 0;
+        $client->put($location, static function (int $length) use ($stream, &$size): ?string {
+            $chunk = fread($stream, $length);
+            if ($chunk === false || ($chunk === '' && !feof($stream))) {
+                throw new \RuntimeException('Unable to read complete SFTP input stream.');
+            }
+            if ($chunk === '') {
+                return null;
+            }
+            $size += strlen($chunk);
+
+            return $chunk;
+        }, SFTP::SOURCE_CALLBACK);
+
+        return $size;
+    }
+
+    /**
      * @return array<array-key, mixed>|null
      * @throws \Throwable
      */
@@ -437,14 +460,33 @@ final class SftpAdapter implements FilesystemAdapter
     {
         try {
             $location = $this->location($path, false);
-            $this->ensureParent($path, $config);
-            $this->client()->put($location, $contents);
             $visibility = $config->get(Config::OPTION_VISIBILITY, 'private');
             if (!is_string($visibility)) {
                 throw new \InvalidArgumentException('Invalid SFTP file visibility.');
             }
-            $this->setVisibility($path, $visibility);
+            $mode = $this->permissions->forFile($visibility);
+            $this->ensureParent($path, $config);
+            $client = $this->client();
+            $size = is_string($contents)
+                ? strlen($contents)
+                : $this->putStream($client, $location, $contents);
+            if (is_string($contents)) {
+                $client->put($location, $contents);
+            }
+            if ($this->fileSize($path)->fileSize() !== $size) {
+                throw new \RuntimeException('Incomplete SFTP write.');
+            }
+            $client->chmod($location, $mode);
         } catch (\Throwable $exception) {
+            // A failed streaming write can leave outstanding protocol packets.
+            $connection = $this->connection;
+            $this->connection = null;
+            try {
+                $connection?->disconnect();
+            } catch (\Throwable) {
+                // Keep the original failure as the operation's cause.
+            }
+
             throw UnableToWriteFile::atLocation($path, 'SFTP write failed.', $exception);
         }
     }
