@@ -67,13 +67,22 @@ trait FileCompressionRuntimeConcern
      */
     private function closeZip(): void
     {
+        if ($this->publicationFailure !== null) {
+            throw $this->publicationFailure;
+        }
         if ($this->isOpen) {
             $this->triggerHook('beforeSave', $this->zipFilePath);
             if (!$this->zip->close()) {
                 throw new CompressionException("Failed to save ZIP archive at {$this->zipFilePath}.");
             }
             $this->isOpen = false;
-            $this->syncWorkingZipIfNeeded();
+            try {
+                $this->syncWorkingZipIfNeeded();
+            } catch (CompressionException $failure) {
+                $this->publicationFailure = $failure;
+
+                throw $failure;
+            }
             $this->triggerHook('afterSave', $this->zipFilePath);
         }
 
@@ -145,6 +154,9 @@ trait FileCompressionRuntimeConcern
      */
     private function openZip(int $flags = 0): void
     {
+        if ($this->publicationFailure !== null) {
+            throw $this->publicationFailure;
+        }
         if (($flags & ZipArchive::CREATE) === 0 && !FlysystemHelper::fileExists($this->zipFilePath)) {
             throw new CompressionException("ZIP archive does not exist: {$this->zipFilePath}");
         }

@@ -107,6 +107,15 @@ deadlines and cancellation. The normal path keeps bounded synchronous retries.
 Atomic and adapter staging modes lock their working file. Applications needing
 serialized publication to one destination must coordinate publishers separately.
 
+Call ``close()`` or ``save()`` explicitly to observe publication failures. If a
+staged writer or archive publication throws, the instance retains the failure
+and subsequent close/save or write/reopen operations rethrow it without retrying
+the remote mutation. The adapter may have committed before throwing; reconcile
+the destination independently before creating a fresh operation from the
+original input. Local staging remains owned by the instance and is discarded
+on destruction; it is not a durable recovery store. A failed archive publication
+does not invoke the ``afterSave`` success hook.
+
 ``FileCompression``
 -------------------
 

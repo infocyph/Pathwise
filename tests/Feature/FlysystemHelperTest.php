@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use Infocyph\Pathwise\DirectoryManager\DirectoryOperations;
+use Infocyph\Pathwise\Exceptions\CompressionException;
 use Infocyph\Pathwise\Exceptions\FileAccessException;
 use Infocyph\Pathwise\FileManager\FileCompression;
+use Infocyph\Pathwise\FileManager\SafeFileWriter;
 use Infocyph\Pathwise\Storage\StorageContext;
 use Infocyph\Pathwise\StreamHandler\Concerns\StorageContextRoutingConcern;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
@@ -279,3 +281,87 @@ test('owned transfer streams close on success and failure', function (bool $clos
         ->and(is_resource($adapter->observedStream))->toBeFalse()
         ->and(FlysystemHelper::read('stream-target://local.txt'))->toBe('stream-content');
 })->with([true, false]);
+
+test('failed staged publications are not replayed or reported as successful', function (bool $afterMutation): void {
+    $adapter = new class($this->helperDir . DIRECTORY_SEPARATOR . 'publication', $afterMutation) extends LocalFilesystemAdapter {
+        public int $attempts = 0;
+
+        public ?RuntimeException $failure = null;
+
+        public function __construct(string $root, private readonly bool $afterMutation)
+        {
+            parent::__construct($root);
+        }
+
+        /** @param resource $contents */
+        #[\Override]
+        public function writeStream(string $path, $contents, Config $config): void
+        {
+            $this->attempts++;
+            if ($this->failure !== null && !$this->afterMutation) {
+                throw $this->failure;
+            }
+            parent::writeStream($path, $contents, $config);
+            if ($this->failure !== null) {
+                throw $this->failure;
+            }
+        }
+    };
+    $filesystem = new Filesystem($adapter);
+    FlysystemHelper::mount('publication', $filesystem);
+    $filesystem->write('writer.txt', 'old');
+
+    $source = $this->helperDir . DIRECTORY_SEPARATOR . 'source.txt';
+    FlysystemHelper::write($source, 'archive-content');
+    $writer = new SafeFileWriter('publication://writer.txt');
+    $writer->writeBinary('new');
+
+    $before = 0;
+    $after = 0;
+    $archive = new FileCompression('publication://archive.zip', true);
+    $archive->addFile($source, 'source.txt')
+        ->registerHook('beforeSave', static function () use (&$before): void {
+            $before++;
+        })
+        ->registerHook('afterSave', static function () use (&$after): void {
+            $after++;
+        });
+
+    $failure = new RuntimeException('Injected publication failure.');
+    $adapter->failure = $failure;
+    foreach ([
+        static function () use ($writer): void {
+            $writer->close();
+        },
+        static function () use ($writer): void {
+            $writer->close();
+        },
+        static function () use ($writer): void {
+            $writer->writeBinary('must-not-replay');
+        },
+        static function () use ($archive): void {
+            $archive->save();
+        },
+        static function () use ($archive): void {
+            $archive->save();
+        },
+        static function () use ($archive, $source): void {
+            $archive->addFile($source, 'must-not-replay.txt');
+        },
+    ] as $operation) {
+        $caught = null;
+        try {
+            $operation();
+        } catch (FileAccessException | CompressionException $exception) {
+            $caught = $exception;
+        }
+        expect($caught?->getPrevious())->toBe($failure);
+    }
+
+    unset($writer, $archive, $operation);
+    expect($adapter->attempts)->toBe(2)
+        ->and($before)->toBe(1)
+        ->and($after)->toBe(0)
+        ->and($filesystem->read('writer.txt'))->toBe($afterMutation ? 'new' : 'old')
+        ->and($filesystem->fileExists('archive.zip'))->toBe($afterMutation);
+})->with([false, true]);

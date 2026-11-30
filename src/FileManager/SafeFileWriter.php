@@ -36,6 +36,8 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
 
     private ?string $localWorkingPath = null;
 
+    private ?FileAccessException $publicationFailure = null;
+
     private int $writeCount = 0;
 
     private bool $writeInitialized = false;
@@ -105,6 +107,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      */
     public function close(): void
     {
+        if ($this->publicationFailure !== null) {
+            throw $this->publicationFailure;
+        }
         if ($this->file === null) {
             return;
         }
@@ -112,11 +117,17 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         $this->unlock();
         $file = $this->requireFileHandle();
         $this->file = null;
-        if (!fclose($file)) {
-            throw new FileAccessException("Unable to close file: {$this->filename}");
+        try {
+            if (!fclose($file)) {
+                throw new FileAccessException("Unable to close file: {$this->filename}");
+            }
+            $this->finalizeAtomicWrite();
+            $this->syncWorkingCopyBack();
+        } catch (FileAccessException $failure) {
+            $this->publicationFailure = $failure;
+
+            throw $failure;
         }
-        $this->finalizeAtomicWrite();
-        $this->syncWorkingCopyBack();
         $this->writeInitialized = false;
     }
 
@@ -523,6 +534,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      */
     private function initiate(string $mode = 'w'): void
     {
+        if ($this->publicationFailure !== null) {
+            throw $this->publicationFailure;
+        }
         if ($this->file === null) {
             $targetFile = $this->resolveTargetFilePath();
             if (!$this->isRemoteTarget() && !is_writable(dirname($targetFile)) && !file_exists($targetFile)) {
@@ -623,20 +637,18 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
 
     private function syncWorkingCopyBack(): void
     {
-        try {
-            StreamTransferHelper::syncLocalFileToPathOrThrow(
-                $this->writeInitialized,
-                $this->localWorkingPath,
-                $this->filename,
-                fn(\Throwable $cause): FileAccessException => new FileAccessException("Cannot write to file: {$this->filename}", 0, $cause),
-            );
-        } finally {
-            if ($this->cleanupLocalWorkingPath && is_string($this->localWorkingPath)) {
-                $this->unlinkPathSilently($this->localWorkingPath);
+        if ($this->writeInitialized && $this->localWorkingPath !== null) {
+            try {
+                StreamTransferHelper::copyLocalFileToPath($this->localWorkingPath, $this->filename);
+            } catch (\Throwable $cause) {
+                throw new FileAccessException("Cannot write to file: {$this->filename}", 0, $cause);
             }
-            $this->localWorkingPath = null;
-            $this->cleanupLocalWorkingPath = false;
         }
+        if ($this->cleanupLocalWorkingPath && is_string($this->localWorkingPath)) {
+            $this->unlinkPathSilently($this->localWorkingPath);
+        }
+        $this->localWorkingPath = null;
+        $this->cleanupLocalWorkingPath = false;
     }
 
     private function unlinkPathSilently(string $path): void

@@ -82,6 +82,8 @@ class FileCompression
 
     private int $progressTotal = 0;
 
+    private ?CompressionException $publicationFailure = null;
+
     private bool $syncWorkingZipOnClose = false;
 
     private string $workingZipPath;
@@ -463,7 +465,7 @@ class FileCompression
     /**
      * Close the ZIP archive.
      *
-     * This method is a no-op if the archive is already closed.
+     * This method is a no-op after a successful close; a failed publication is rethrown.
      */
     public function save(): self
     {
