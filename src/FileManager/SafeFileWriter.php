@@ -71,10 +71,10 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
                 fclose($this->file);
                 $this->file = null;
             }
-            if (is_string($this->atomicTempFilePath) && is_file($this->atomicTempFilePath)) {
+            if ($this->atomicTempFilePath !== null) {
                 $this->unlinkPathSilently($this->atomicTempFilePath);
             }
-            if ($this->cleanupLocalWorkingPath && is_string($this->localWorkingPath) && is_file($this->localWorkingPath)) {
+            if ($this->cleanupLocalWorkingPath && $this->localWorkingPath !== null) {
                 $this->unlinkPathSilently($this->localWorkingPath);
             }
         }
@@ -443,18 +443,20 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         if ($this->publicationFailure !== null) {
             throw $this->publicationFailure;
         }
-        if ($this->file === null) {
-            $targetFile = $this->resolveTargetFilePath();
-            if (!$this->isRemoteTarget() && !is_writable(dirname($targetFile)) && !file_exists($targetFile)) {
-                throw new FileAccessException('Cannot write to directory: ' . dirname($targetFile));
-            }
-            $file = fopen($targetFile, $mode);
-            if ($file === false) {
-                throw new FileAccessException("Cannot open file: {$this->filename}");
-            }
-            $this->file = $file;
-            $this->writeInitialized = in_array($mode, ['w', 'a'], true);
+        if ($this->file !== null) {
+            return;
         }
+
+        $targetFile = $this->resolveTargetFilePath();
+        if (!$this->isRemoteTarget() && !is_writable(dirname($targetFile)) && !file_exists($targetFile)) {
+            throw new FileAccessException('Cannot write to directory: ' . dirname($targetFile));
+        }
+        $file = fopen($targetFile, $mode);
+        if ($file === false) {
+            throw new FileAccessException("Cannot open file: {$this->filename}");
+        }
+        $this->file = $file;
+        $this->writeInitialized = in_array($mode, ['w', 'a'], true);
     }
 
     private function isRemoteTarget(): bool
