@@ -105,29 +105,43 @@ function loadResources(int $pid): array
         if (!is_string($status) || !is_string($stat) || !preg_match('/^VmRSS:\s+(\d+)\s+kB/m', $status, $matches)) {
             continue;
         }
-        $endName = strrpos($stat, ')');
-        if ($endName === false) {
-            throw new RuntimeException('Malformed process statistics.');
-        }
-        $fields = preg_split('/\s+/', trim(substr($stat, $endName + 1)));
-        if ($fields === false || !isset($fields[11], $fields[12])) {
-            throw new RuntimeException('Incomplete process statistics.');
-        }
         $result['rss_kb'] += (int) $matches[1];
-        $result['cpu_ticks'] += (int) $fields[11] + (int) $fields[12];
+        $result['cpu_ticks'] += loadProcessTicks($stat);
         $result['fds'] += count(glob($root . '/fd/*') ?: []);
         $result['pids'][] = $current;
-        $children = loadAttempt(static fn() => file_get_contents($root . '/task/' . $current . '/children'));
-        if (is_string($children) && trim($children) !== '') {
-            $ids = preg_split('/\s+/', trim($children));
-            if ($ids === false) {
-                throw new RuntimeException('Malformed process children list.');
-            }
-            array_push($pending, ...array_map('intval', $ids));
-        }
+        array_push($pending, ...loadProcessChildren($root, $current));
     }
 
     return $result;
+}
+
+function loadProcessTicks(string $stat): int
+{
+    $endName = strrpos($stat, ')');
+    if ($endName === false) {
+        throw new RuntimeException('Malformed process statistics.');
+    }
+    $fields = preg_split('/\s+/', trim(substr($stat, $endName + 1)));
+    if ($fields === false || !isset($fields[11], $fields[12])) {
+        throw new RuntimeException('Incomplete process statistics.');
+    }
+
+    return (int) $fields[11] + (int) $fields[12];
+}
+
+/** @return list<int> */
+function loadProcessChildren(string $root, int $pid): array
+{
+    $children = loadAttempt(static fn() => file_get_contents($root . '/task/' . $pid . '/children'));
+    if (!is_string($children) || trim($children) === '') {
+        return [];
+    }
+    $ids = preg_split('/\s+/', trim($children));
+    if ($ids === false) {
+        throw new RuntimeException('Malformed process children list.');
+    }
+
+    return array_map('intval', $ids);
 }
 
 /**
@@ -181,11 +195,7 @@ function loadResponseHeaders(mixed $socket): array
         }
         $header = strtolower($line);
         if (str_starts_with($header, 'content-length:')) {
-            $value = trim(substr($line, 15));
-            if (preg_match('/^\d+$/D', $value) !== 1) {
-                throw new RuntimeException('Invalid HTTP content length.');
-            }
-            $length = (int) $value;
+            $length = loadContentLength(trim(substr($line, 15)));
         }
         if (str_starts_with($header, 'connection:') && str_contains($header, 'close')) {
             $close = true;
@@ -196,6 +206,15 @@ function loadResponseHeaders(mixed $socket): array
     }
 
     return [$length, $close];
+}
+
+function loadContentLength(string $value): int
+{
+    if (preg_match('/^\d+$/D', $value) !== 1) {
+        throw new RuntimeException('Invalid HTTP content length.');
+    }
+
+    return (int) $value;
 }
 
 /** @return resource */
@@ -282,22 +301,8 @@ final class LoadHost
                 $sockets[] = loadConnect($this->port);
             }
             foreach ($sockets as $socket) {
-                [$status, $body] = loadRequest($socket, '/ready');
-                $data = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
-                if ($status !== 200 || !is_array($data) || ($data['selected_source'] ?? null) !== $this->source) {
-                    throw new RuntimeException('Host loaded wrong or missing revision.');
-                }
-                $sources = $data['loaded_sources'] ?? null;
-                $pid = $data['pid'] ?? null;
-                if (!is_array($sources) || $sources === [] || !is_int($pid) || $pid <= 0) {
-                    throw new RuntimeException('Host omitted required readiness evidence.');
-                }
-                foreach ($sources as $entry) {
-                    if (!is_array($entry) || !is_string($entry['file'] ?? null) || !str_starts_with($entry['file'], $this->source . '/')) {
-                        throw new RuntimeException('Mixed Pathwise revisions in HTTP host.');
-                    }
-                }
-                $this->workers[$pid] = $data;
+                $data = $this->readWorkerReadiness($socket);
+                $this->workers[$data['pid']] = $data;
             }
             if (count($this->workers) > HOST_WORKERS) {
                 throw new RuntimeException('Unexpected worker replacement.');
@@ -307,6 +312,31 @@ final class LoadHost
                 fclose($socket);
             }
         }
+    }
+
+    /**
+     * @param resource $socket
+     * @return array{pid: int, selected_source: string, loaded_sources: array<array-key, mixed>}
+     */
+    private function readWorkerReadiness(mixed $socket): array
+    {
+        [$status, $body] = loadRequest($socket, '/ready');
+        $data = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+        if ($status !== 200 || !is_array($data) || ($data['selected_source'] ?? null) !== $this->source) {
+            throw new RuntimeException('Host loaded wrong or missing revision.');
+        }
+        $sources = $data['loaded_sources'] ?? null;
+        $pid = $data['pid'] ?? null;
+        if (!is_array($sources) || $sources === [] || !is_int($pid) || $pid <= 0) {
+            throw new RuntimeException('Host omitted required readiness evidence.');
+        }
+        foreach ($sources as $entry) {
+            if (!is_array($entry) || !is_string($entry['file'] ?? null) || !str_starts_with($entry['file'], $this->source . '/')) {
+                throw new RuntimeException('Mixed Pathwise revisions in HTTP host.');
+            }
+        }
+
+        return ['pid' => $pid, 'selected_source' => $this->source, 'loaded_sources' => $sources];
     }
 
     public function close(): void
@@ -337,41 +367,71 @@ final class LoadHost
     }
 }
 
+function loadCpuSeconds(): float
+{
+    $usage = getrusage();
+    if (!is_array($usage)) {
+        throw new RuntimeException('Unable to measure client CPU usage.');
+    }
+    $user = $usage['ru_utime.tv_sec'] ?? null;
+    $userMicros = $usage['ru_utime.tv_usec'] ?? null;
+    $system = $usage['ru_stime.tv_sec'] ?? null;
+    $systemMicros = $usage['ru_stime.tv_usec'] ?? null;
+    if (!is_int($user) || !is_int($userMicros) || !is_int($system) || !is_int($systemMicros)) {
+        throw new RuntimeException('Incomplete client CPU usage.');
+    }
+
+    return $user + $system + ($userMicros + $systemMicros) / 1_000_000.0;
+}
+
+/**
+ * @param resource $socket
+ * @param non-empty-list<array{string, bool, int, string}> $workload
+ */
+function loadWarmup(mixed $socket, array $workload, string $small): void
+{
+    if (loadRequest($socket, '/small', close: $close) !== [200, $small]) {
+        throw new RuntimeException('Invalid HTTP warmup.');
+    }
+    for ($warm = 0; $warm < 100; $warm++) {
+        [$path, $range, $status, $body] = $workload[$warm % count($workload)];
+        if (loadRequest($socket, $path, $range, $close) !== [$status, $body]) {
+            throw new RuntimeException('Invalid mixed-workload warmup.');
+        }
+    }
+}
+
 function loadClient(int $port, string $output, int $index): void
 {
     $latencies = [];
     $error = null;
     $socket = null;
+    $cpuStart = 0.0;
     try {
         $socket = loadConnect($port);
         $small = str_repeat('matched-pathwise-download-', 32);
         $large = str_repeat('0123456789abcdef', 16384);
         $workload = [['/small', false, 200, $small], ['/large', false, 200, $large], ['/range', true, 206, substr($large, 4099, 8190)]];
-        if (loadRequest($socket, '/small', close: $close) !== [200, $small]) {
-            throw new RuntimeException('Invalid HTTP warmup.');
-        }
         // Warm every payload/range path and OPcache before declaring this client ready.
-        for ($warm = 0; $warm < 100; $warm++) {
-            [$path, $range, $status, $body] = $workload[$warm % 3];
-            $response = loadRequest($socket, $path, $range, $close);
-            if ($response !== [$status, $body]) {
-                throw new RuntimeException('Invalid mixed-workload warmup.');
-            }
-        }
+        loadWarmup($socket, $workload, $small);
         // Other clients may warm for longer than the host's idle/header timeout.
         fclose($socket);
         $socket = null;
         $close = true;
         fwrite(STDOUT, "ready\n");
-        $stop = (int) trim(fgets(STDIN));
-        $usage = getrusage();
-        $cpuStart = $usage['ru_utime.tv_sec'] + $usage['ru_utime.tv_usec'] / 1_000_000 + $usage['ru_stime.tv_sec'] + $usage['ru_stime.tv_usec'] / 1_000_000;
+        $deadline = fgets(STDIN);
+        if (!is_string($deadline) || preg_match('/^\d+$/D', trim($deadline)) !== 1) {
+            throw new RuntimeException('Missing HTTP load deadline.');
+        }
+        $stop = (int) trim($deadline);
+        $cpuStart = loadCpuSeconds();
         while (hrtime(true) < $stop) {
             [$path, $range, $status, $body] = $workload[$index++ % 3];
             $start = hrtime(true);
-            if ($close) {
+            if ($close || $socket === null) {
                 if (is_resource($socket)) {
                     fclose($socket);
+                    $socket = null;
                 }
                 $socket = loadConnect($port);
             }
@@ -386,31 +446,162 @@ function loadClient(int $port, string $output, int $index): void
         $error = $exception->getMessage();
         fwrite(STDOUT, "error\n");
     } finally {
-        $usage = getrusage();
-        $cpuSeconds = $usage['ru_utime.tv_sec'] + $usage['ru_utime.tv_usec'] / 1_000_000 + $usage['ru_stime.tv_sec'] + $usage['ru_stime.tv_usec'] / 1_000_000 - ($cpuStart ?? 0);
         if (is_resource($socket)) {
             fclose($socket);
+        }
+        $cpuSeconds = 0.0;
+        try {
+            $cpuSeconds = loadCpuSeconds() - $cpuStart;
+        } catch (RuntimeException $exception) {
+            $error ??= $exception->getMessage();
         }
         file_put_contents($output, json_encode(['latencies' => $latencies, 'error' => $error, 'finished_ns' => hrtime(true), 'cpu_seconds' => $cpuSeconds], JSON_THROW_ON_ERROR));
     }
 }
 
+/** @return array{process: resource, start: resource, ready: resource, output: string} */
+function loadStartClient(LoadHost $host, string $root, int $index): array
+{
+    $output = $root . '/' . $index . '.json';
+    $process = proc_open(loadCommand('clients', [PHP_BINARY, __FILE__, '--client', (string) $host->port, $output, (string) $index]),
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $root . '/client.log', 'a']], $pipes);
+    if (!is_resource($process)) {
+        throw new RuntimeException('Unable to start HTTP load client.');
+    }
+    if (!isset($pipes[0], $pipes[1])) {
+        proc_terminate($process, SIGKILL);
+        foreach ($pipes as $pipe) {
+            fclose($pipe);
+        }
+        proc_close($process);
+        throw new RuntimeException('HTTP load client pipes are unavailable.');
+    }
+    stream_set_timeout($pipes[1], 10);
+
+    return ['process' => $process, 'start' => $pipes[0], 'ready' => $pipes[1], 'output' => $output];
+}
+
+/**
+ * @param list<array{process: resource, start: resource, ready: resource, output: string}> $clients
+ * @return non-empty-list<array{rss_kb: int, cpu_ticks: int, fds: int, pids: list<int>, at_ns: int|float}>
+ */
+function loadSampleProcesses(LoadHost $host, array $clients): array
+{
+    $samples = [];
+    $pending = array_column($clients, 'process');
+    do {
+        $sample = loadResources($host->pid);
+        if ($sample['rss_kb'] === 0 || array_diff(array_keys($host->workers), $sample['pids']) !== []) {
+            throw new RuntimeException('Missing live host workers during resource measurement.');
+        }
+        $samples[] = $sample;
+        foreach ($pending as $key => $process) {
+            if (!proc_get_status($process)['running']) {
+                unset($pending[$key]);
+            }
+        }
+        if ($pending !== []) {
+            usleep(100000);
+        }
+    } while ($pending !== []);
+
+    return $samples;
+}
+
+/** @return array{latencies: list<int|float>, error: string|null, finished_ns: int|float, cpu_seconds: int|float} */
+function loadReadClientReport(string $path): array
+{
+    $json = file_get_contents($path);
+    if (!is_string($json)) {
+        throw new RuntimeException('HTTP client report is unavailable.');
+    }
+    $data = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+    if (!is_array($data) || !array_key_exists('error', $data)) {
+        throw new RuntimeException('Invalid HTTP client report.');
+    }
+    $values = $data['latencies'] ?? null;
+    $finished = $data['finished_ns'] ?? null;
+    $cpu = $data['cpu_seconds'] ?? null;
+    $error = $data['error'];
+    if (
+        !is_array($values) || !array_is_list($values)
+        || (!is_int($finished) && !is_float($finished))
+        || (!is_int($cpu) && !is_float($cpu)) || $cpu < 0
+        || ($error !== null && !is_string($error))
+    ) {
+        throw new RuntimeException('HTTP client report contains invalid measurements.');
+    }
+    $latencies = [];
+    foreach ($values as $value) {
+        if ((!is_int($value) && !is_float($value)) || $value < 0) {
+            throw new RuntimeException('HTTP client report contains invalid latency.');
+        }
+        $latencies[] = $value;
+    }
+
+    return ['latencies' => $latencies, 'error' => $error, 'finished_ns' => $finished, 'cpu_seconds' => $cpu];
+}
+
+/**
+ * @param list<array{process: resource, start: resource, ready: resource, output: string}> $clients
+ * @return array{list<int|float>, list<string>, int|float, int|float}
+ */
+function loadCollectReports(array $clients, int|float $start): array
+{
+    $latencies = [];
+    $errors = [];
+    $finished = $start;
+    $clientCpu = 0;
+    foreach ($clients as $client) {
+        $data = loadReadClientReport($client['output']);
+        array_push($latencies, ...$data['latencies']);
+        $finished = max($finished, $data['finished_ns']);
+        $clientCpu += $data['cpu_seconds'];
+        if ($data['error'] !== null) {
+            $errors[] = $data['error'];
+        }
+    }
+
+    return [$latencies, $errors, $finished, $clientCpu];
+}
+
+/** @param list<array{process: resource, start: resource, ready: resource, output: string}> $clients */
+function loadCloseClients(array $clients, string $root): void
+{
+    foreach ($clients as $client) {
+        if (proc_get_status($client['process'])['running']) {
+            proc_terminate($client['process'], SIGKILL);
+        }
+        fclose($client['start']);
+        fclose($client['ready']);
+        proc_close($client['process']);
+        if (is_file($client['output'])) {
+            unlink($client['output']);
+        }
+    }
+    if (is_file($root . '/client.log')) {
+        unlink($root . '/client.log');
+    }
+    rmdir($root);
+}
+
+/**
+ * @return array{
+ *   concurrency: int, workers: int, seconds: float, successes: int, rpm: float, rps: float,
+ *   p50_ms: float, p95_ms: float, p99_ms: float, errors: list<string>, inflight_after_client_drain: int,
+ *   peak_rss_kb: int, rss_growth_kb: int, fd_growth: int, cpu_percent: float,
+ *   load_generator_cpu_percent: float, steady_rss_kb: int,
+ *   live_process_tree_samples: non-empty-list<array{rss_kb: int, cpu_ticks: int, fds: int, pids: list<int>, at_ns: int|float}>
+ * }
+ */
 function loadPhase(LoadHost $host, int $concurrency, int $seconds): array
 {
     $root = sys_get_temp_dir() . '/pathwise-clients-' . bin2hex(random_bytes(8));
     mkdir($root, 0700);
     $clients = [];
-    $samples = [];
     try {
         for ($index = 0; $index < $concurrency; $index++) {
-            $output = $root . '/' . $index . '.json';
-            $process = proc_open(loadCommand('clients', [PHP_BINARY, __FILE__, '--client', (string) $host->port, $output, (string) $index]),
-                [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $root . '/client.log', 'a']], $pipes);
-            if (!is_resource($process)) {
-                throw new RuntimeException('Unable to start HTTP load client.');
-            }
-            stream_set_timeout($pipes[1], 10);
-            $clients[] = ['process' => $process, 'start' => $pipes[0], 'ready' => $pipes[1], 'output' => $output];
+            $clients[] = loadStartClient($host, $root, $index);
         }
         foreach ($clients as $client) {
             if (fgets($client['ready']) !== "ready\n") {
@@ -423,47 +614,27 @@ function loadPhase(LoadHost $host, int $concurrency, int $seconds): array
         foreach ($clients as $client) {
             fwrite($client['start'], $stop . "\n");
         }
-        $pending = array_column($clients, 'process');
-        do {
-            $sample = loadResources($host->pid);
-            if ($sample['rss_kb'] === 0 || array_diff(array_keys($host->workers), $sample['pids']) !== []) {
-                throw new RuntimeException('Missing live host workers during resource measurement.');
-            }
-            $samples[] = $sample;
-            foreach ($pending as $key => $process) {
-                if (!proc_get_status($process)['running']) {
-                    unset($pending[$key]);
-                }
-            }
-            if ($pending !== []) {
-                usleep(100000);
-            }
-        } while ($pending !== []);
-        $latencies = [];
-        $errors = [];
-        $finished = $start;
-        $clientCpu = 0;
-        foreach ($clients as $client) {
-            $data = json_decode(file_get_contents($client['output']), true, 512, JSON_THROW_ON_ERROR);
-            array_push($latencies, ...$data['latencies']);
-            $finished = max($finished, $data['finished_ns']);
-            $clientCpu += $data['cpu_seconds'];
-            if ($data['error'] !== null) {
-                $errors[] = $data['error'];
-            }
-        }
+        $samples = loadSampleProcesses($host, $clients);
+        [$latencies, $errors, $finished, $clientCpu] = loadCollectReports($clients, $start);
         usleep(100000);
         $after = loadResources($host->pid);
         $host->verifyWorkers();
-        if ($latencies === [] || $samples === []) {
+        if ($latencies === []) {
             throw new RuntimeException('No successful measured HTTP traffic: ' . json_encode($errors));
         }
         sort($latencies, SORT_NUMERIC);
-        $elapsed = ($finished - $start) / 1_000_000_000;
+        $elapsed = ($finished - $start) / 1_000_000_000.0;
+        if ($elapsed <= 0) {
+            throw new RuntimeException('Invalid HTTP measurement interval.');
+        }
         $count = count($latencies);
         $percentile = static fn(float $value): float => $latencies[min($count - 1, (int) ceil($count * $value) - 1)];
-        $ticks = (int) trim(shell_exec('getconf CLK_TCK'));
-        $report = ['concurrency' => $concurrency, 'workers' => HOST_WORKERS, 'seconds' => $elapsed,
+        $tickReport = shell_exec('getconf CLK_TCK');
+        $ticks = is_string($tickReport) ? (int) trim($tickReport) : 0;
+        if ($ticks <= 0) {
+            throw new RuntimeException('Unable to determine process clock frequency.');
+        }
+        return ['concurrency' => $concurrency, 'workers' => HOST_WORKERS, 'seconds' => $elapsed,
             'successes' => $count, 'rpm' => $count * 60 / $elapsed, 'rps' => $count / $elapsed,
             'p50_ms' => $percentile(.5), 'p95_ms' => $percentile(.95), 'p99_ms' => $percentile(.99),
             'errors' => $errors, 'inflight_after_client_drain' => 0,
@@ -473,26 +644,12 @@ function loadPhase(LoadHost $host, int $concurrency, int $seconds): array
             'load_generator_cpu_percent' => 100 * $clientCpu / $elapsed,
             'steady_rss_kb' => $after['rss_kb'],
             'live_process_tree_samples' => $samples];
-        return $report;
     } finally {
-        foreach ($clients as $client) {
-            if (proc_get_status($client['process'])['running']) {
-                proc_terminate($client['process'], SIGKILL);
-            }
-            fclose($client['start']);
-            fclose($client['ready']);
-            proc_close($client['process']);
-            if (is_file($client['output'])) {
-                unlink($client['output']);
-            }
-        }
-        if (is_file($root . '/client.log')) {
-            unlink($root . '/client.log');
-        }
-        rmdir($root);
+        loadCloseClients($clients, $root);
     }
 }
 
+/** @param array{errors: list<string>, p99_ms: float, peak_rss_kb: int, rss_growth_kb: int, fd_growth: int} $report */
 function loadValidate(array $report): void
 {
     if ($report['errors'] !== []) {
@@ -505,15 +662,24 @@ function loadValidate(array $report): void
     }
 }
 
-if (realpath($_SERVER['SCRIPT_FILENAME']) !== __FILE__) {
+$script = $_SERVER['SCRIPT_FILENAME'] ?? null;
+if (!is_string($script) || realpath($script) !== __FILE__) {
     return;
 }
 if (($argv[1] ?? '') === '--client') {
+    if (!isset($argv[2], $argv[3], $argv[4])) {
+        throw new RuntimeException('Expected load client port, output and index.');
+    }
     loadClient((int) $argv[2], $argv[3], (int) $argv[4]);
 
     return;
 }
-[$baseline, $candidate, $output] = array_slice($argv, 1, 3);
+if (!isset($argv[1], $argv[2], $argv[3])) {
+    throw new RuntimeException('Expected baseline source, candidate source and output.');
+}
+$baseline = $argv[1];
+$candidate = $argv[2];
+$output = $argv[3];
 $hosts = [];
 $report = ['description' => 'Direct Pathwise streaming over test-owned Runwire HTTP, mixed 832B/256KiB/range downloads',
     'environment' => ['php' => PHP_VERSION, 'os' => php_uname(), 'opcache_cli' => true,
@@ -542,6 +708,9 @@ try {
         $spread = [];
         foreach ($trials as $name => $values) {
             $rpms = array_column($values, 'rpm');
+            if ($rpms === []) {
+                throw new RuntimeException('Missing HTTP throughput trials.');
+            }
             $spread[$name] = (max($rpms) - min($rpms)) / loadMedian($rpms) * 100;
         }
         $report['profiles'][$concurrency] = ['trials' => $trials, 'rpm_change_percent' => $change, 'trial_range_percent_of_median' => $spread];
@@ -555,6 +724,9 @@ try {
         $medians[$concurrency] = loadMedian(array_column($profile['trials']['4.3'], 'rpm'));
     }
     $peak = array_search(max($medians), $medians, true);
+    if ($peak === false) {
+        throw new RuntimeException('Missing peak sustained profile.');
+    }
     $report['peak_sustained_profile'] = ['concurrency' => $peak, 'rpm' => $medians[$peak], 'rps' => $medians[$peak] / 60];
     $report['saturation_observed_in_tested_range'] = $medians[64] <= $medians[32] * 1.05;
     $hosts = ['bound' => new LoadHost($candidate, true)];
