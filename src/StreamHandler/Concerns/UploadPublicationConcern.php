@@ -184,7 +184,8 @@ trait UploadPublicationConcern
 
             try {
                 $hash = hash_init('sha256');
-                if (hash_update_stream($hash, $stream) !== $expectedSize || !feof($stream)) {
+                $limit = $expectedSize === PHP_INT_MAX ? -1 : $expectedSize + 1;
+                if (hash_update_stream($hash, $stream, $limit) !== $expectedSize || !feof($stream)) {
                     throw new UploadException('Unable to verify complete upload publication content.');
                 }
 

@@ -166,13 +166,12 @@ trait UploadProcessorValidationConcern
                 return $destination;
             }
 
-            $destinationChecksum = $this->storageChecksum($destination, 'sha256');
-            $sourceChecksum = $this->storageChecksum($source, 'sha256');
-            if (
-                is_string($destinationChecksum)
-                && is_string($sourceChecksum)
-                && hash_equals($destinationChecksum, $sourceChecksum)
-            ) {
+            $destinationSize = $this->storageSize($destination);
+            $sourceSize = $this->storageSize($source);
+            if ($destinationSize === $sourceSize && hash_equals(
+                $this->publicationChecksum($destination, $destinationSize),
+                $this->publicationChecksum($source, $sourceSize),
+            )) {
                 $this->deleteIncomingFile($source);
 
                 return $destination;

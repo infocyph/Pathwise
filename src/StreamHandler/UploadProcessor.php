@@ -491,13 +491,9 @@ class UploadProcessor
         $identifier = match ($this->namingStrategy) {
             'timestamp' => sprintf('%d_%s', time(), bin2hex(random_bytes(8))),
             default => $dataSource !== null
-                ? $this->storageChecksum($dataSource, 'sha256')
+                ? $this->publicationChecksum($dataSource, $this->storageSize($dataSource))
                 : bin2hex(random_bytes(32)),
         };
-        if (!is_string($identifier)) {
-            throw new UploadException('Unable to generate upload file name.');
-        }
-
         $extension = ltrim($extension, '.');
 
         return $extension !== ''

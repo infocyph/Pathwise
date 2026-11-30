@@ -237,8 +237,9 @@ Hash Naming and Collision Safety
 --------------------------------
 
 Hash naming is based on the actual payload content. If the deterministic target
-already exists, Pathwise compares source/destination checksums and reuses it
-only when the content matches. Different content at the same deterministic name
+already exists, Pathwise verifies sizes and computes SHA-256 from actual
+source and destination streams, reusing it only when the content matches.
+Adapter-reported checksum metadata is not treated as proof of byte identity. Different content at the same deterministic name
 is rejected rather than overwritten.
 
 Logging

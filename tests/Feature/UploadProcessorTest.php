@@ -577,6 +577,34 @@ test('zero and upload chunk session IDs retain distinct manifests and payloads',
         ->and(file_get_contents($otherPath))->toBe('other');
 });
 
+test('remote hash collision compares actual bytes rather than adapter checksums', function (): void {
+    $adapter = new class($this->uploadDir . DIRECTORY_SEPARATOR . 'remote') extends LocalFilesystemAdapter {
+        #[\Override]
+        public function checksum(string $path, Config $config): string
+        {
+            return hash('sha256', 'payload');
+        }
+    };
+    $filesystem = new Filesystem($adapter);
+    FlysystemHelper::mount('hashproof', $filesystem);
+    $this->uploadProcessor->setDirectorySettings('hashproof://uploads', false, $this->uploadDir);
+    $this->uploadProcessor->setValidationSettings(['text/plain'], 1024);
+    $this->uploadProcessor->setNamingStrategy('hash');
+    $destination = 'uploads/upload_' . hash('sha256', 'payload') . '.txt';
+    $filesystem->write($destination, 'foreign');
+    $source = $this->uploadDir . DIRECTORY_SEPARATOR . 'source.txt';
+    file_put_contents($source, 'payload');
+
+    expect(fn () => $this->uploadProcessor->ingestFile([
+        'error' => UPLOAD_ERR_OK,
+        'size' => filesize($source),
+        'tmp_name' => $source,
+        'name' => 'source.txt',
+    ]))->toThrow(UploadException::class, 'file-name collision')
+        ->and($filesystem->read($destination))->toBe('foreign')
+        ->and(file_get_contents($source))->toBe('payload');
+});
+
 test('remote upload failure preserves source and never deletes an unowned stage', function (string $fault): void {
     $failure = new RuntimeException('Injected primary publication failure.');
     $adapter = new class($this->uploadDir . DIRECTORY_SEPARATOR . 'remote', $fault, $failure) extends LocalFilesystemAdapter {
