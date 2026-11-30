@@ -207,47 +207,46 @@ trait UploadPublicationConcern
     {
         $temporary = $destination . '.pathwise-upload-' . bin2hex(random_bytes(16)) . '.tmp';
         $sourceSize = $this->storageSize($source);
-        $copyAttempted = false;
-        $stageOwned = false;
-        $moveAttempted = false;
-        $published = false;
-
         try {
             if ($this->storageFileExists($destination) || $this->storageFileExists($temporary)) {
                 throw new UploadException('Upload publication target already exists.');
             }
+        } catch (UploadException $exception) {
+            throw $exception;
+        } catch (\Throwable $exception) {
+            throw new UploadException('Failed to check upload publication targets.', 0, $exception);
+        }
 
-            $copyAttempted = true;
+        try {
             $this->storageCopy($source, $temporary);
-            $stageOwned = true;
+        } catch (\Throwable $exception) {
+            throw new UploadException('Upload staging outcome is uncertain; reconcile the stage before retrying.', 0, $exception);
+        }
+
+        try {
             $this->assertPublicationStageIntegrity($source, $temporary, $sourceSize);
             if ($this->storageFileExists($destination)) {
                 throw new UploadException('Upload publication target already exists.');
             }
+        } catch (\Throwable $exception) {
+            $this->cleanupFailedUploadStage($temporary, $exception);
+            if ($exception instanceof UploadException) {
+                throw $exception;
+            }
 
-            $moveAttempted = true;
+            throw new UploadException('Failed to verify incoming file for publication.', 0, $exception);
+        }
+
+        try {
             $this->moveStoragePath($temporary, $destination);
-            $published = true;
+        } catch (\Throwable $exception) {
+            throw new UploadException('Upload publication outcome is uncertain; reconcile the destination before retrying.', 0, $exception);
+        }
+
+        try {
             $this->deleteIncomingFile($source);
         } catch (\Throwable $exception) {
-            if ($published) {
-                throw new UploadException('Upload was published but source cleanup failed.', 0, $exception);
-            }
-
-            $failure = $moveAttempted
-                ? new UploadException('Upload publication outcome is uncertain; reconcile the destination before retrying.', 0, $exception)
-                : $exception;
-            if ($copyAttempted && !$stageOwned) {
-                throw new UploadException('Upload staging outcome is uncertain; reconcile the stage before retrying.', 0, $exception);
-            }
-            if ($stageOwned && !$moveAttempted) {
-                $this->cleanupFailedUploadStage($temporary, $failure);
-            }
-            if ($failure instanceof UploadException) {
-                throw $failure;
-            }
-
-            throw new UploadException('Failed to publish incoming file.', 0, $failure);
+            throw new UploadException('Upload was published but source cleanup failed.', 0, $exception);
         }
     }
 
