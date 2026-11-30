@@ -262,8 +262,8 @@ final class FlysystemHelper
      */
     public static function isLocalPath(string $path): bool
     {
-        return !PathHelper::hasScheme($path)
-            && (PathHelper::isAbsolute($path) || self::$defaultFilesystem === null);
+        return (DIRECTORY_SEPARATOR === '/' && str_starts_with($path, '/'))
+            || (!PathHelper::hasScheme($path) && (self::$defaultFilesystem === null || PathHelper::isAbsolute($path)));
     }
 
     /**

@@ -170,3 +170,15 @@ test('normalization preserves scheme case folding, root and dot-segment behavior
         ->and(PathHelper::normalize('store:///a//b'))->toBe('store:///a/b')
         ->and(PathHelper::normalize('/a//./b/../file.txt'))->toBe(DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt');
 });
+
+test('absolute path normalization fast path preserves the existing lexical contract', function (): void {
+    $separator = DIRECTORY_SEPARATOR;
+    expect(PathHelper::normalize('/'))->toBe($separator)
+        ->and(PathHelper::normalize('/a/b.txt'))->toBe($separator . 'a' . $separator . 'b.txt')
+        ->and(PathHelper::normalize('/a/.hidden/...'))->toBe($separator . 'a' . $separator . '.hidden' . $separator . '...')
+        ->and(PathHelper::normalize('/a//b/'))->toBe($separator . 'a' . $separator . 'b')
+        ->and(PathHelper::normalize('/a/./b'))->toBe($separator . 'a' . $separator . 'b')
+        ->and(PathHelper::normalize('/a/../b'))->toBe($separator . 'b')
+        ->and(PathHelper::normalize('/a\\b'))->toBe($separator . 'a' . $separator . 'b')
+        ->and(PathHelper::normalize("/a/b\n"))->toBe($separator . 'a' . $separator . "b\n");
+});

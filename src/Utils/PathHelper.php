@@ -297,6 +297,10 @@ class PathHelper
             return '';
         }
 
+        if (DIRECTORY_SEPARATOR === '/' && str_starts_with($path, '/') && preg_match('~\\\\|//|/\.{1,2}(?:/|$)|/$~D', $path) === 0) {
+            return $path;
+        }
+
         if (self::hasScheme($path)) {
             return self::normalizeSchemePath($path);
         }
@@ -305,7 +309,7 @@ class PathHelper
         [$prefix, $relativePath] = self::extractPathPrefix($path);
         $stack = self::normalizePathParts($relativePath, $prefix !== '');
 
-        return self::buildNormalizedPath($prefix, $stack);
+        return $prefix . implode(DIRECTORY_SEPARATOR, $stack);
     }
 
     /**
@@ -437,20 +441,6 @@ class PathHelper
         if ($fromDrive !== $toDrive) {
             throw new \InvalidArgumentException('Cannot calculate a relative path across different drive roots.');
         }
-    }
-
-    /**
-     * @param list<string> $stack
-     * @psalm-taint-specialize
-     */
-    private static function buildNormalizedPath(string $prefix, array $stack): string
-    {
-        $normalized = $prefix . implode(DIRECTORY_SEPARATOR, $stack);
-        if ($normalized === '' && $prefix !== '') {
-            return $prefix;
-        }
-
-        return $normalized;
     }
 
     private static function deletePath(string $path, bool $directory): bool
