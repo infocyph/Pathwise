@@ -713,26 +713,6 @@ final class FlysystemHelper
     }
 
     /**
-     * @param FsConfig $config
-     * @throws \League\Flysystem\FilesystemException
-     * @throws \RuntimeException
-     */
-    private static function transferStream(FilesystemOperator $filesystem, string $location, mixed $stream, array $config): void
-    {
-        if (!is_resource($stream)) {
-            throw new \RuntimeException("Unable to read stream for '{$location}'.");
-        }
-
-        try {
-            $filesystem->writeStream($location, $stream, $config);
-        } finally {
-            if (is_resource($stream)) {
-                fclose($stream);
-            }
-        }
-    }
-
-    /**
      * @return array{?FilesystemOperator, string}
      */
     private static function resolveMountedFilesystem(string $path): array
@@ -748,5 +728,26 @@ final class FlysystemHelper
         }
 
         return [self::$mounts[$mount], str_replace('\\', '/', $location)];
+    }
+
+    /**
+     * @param FsConfig $config
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     */
+    private static function transferStream(FilesystemOperator $filesystem, string $location, mixed $stream, array $config): void
+    {
+        if (!is_resource($stream)) {
+            throw new \RuntimeException("Unable to read stream for '{$location}'.");
+        }
+
+        try {
+            $filesystem->writeStream($location, $stream, $config);
+        } finally {
+            /** @psalm-var resource|closed-resource $stream */
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
     }
 }

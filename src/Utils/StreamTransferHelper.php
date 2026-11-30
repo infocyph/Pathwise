@@ -20,6 +20,7 @@ final class StreamTransferHelper
         try {
             FlysystemHelper::writeStream($destination, $stream);
         } finally {
+            /** @psalm-var resource|closed-resource $stream */
             if (is_resource($stream)) {
                 fclose($stream);
             }
@@ -42,9 +43,8 @@ final class StreamTransferHelper
     }
 
     /**
-     * @template T of \Throwable
-     * @param callable(\Throwable): T $exceptionFactory
-     * @throws T
+     * @param callable(\Throwable): \Throwable $exceptionFactory
+     * @throws \Throwable
      */
     public static function syncLocalFileToPathOrThrow(
         bool $enabled,

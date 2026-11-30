@@ -158,6 +158,7 @@ test('owned transfer streams close on success and failure', function (bool $clos
 
         /**
          * @param resource $contents
+         * @throws RuntimeException
          */
         #[\Override]
         public function writeStream(string $path, $contents, Config $config): void
@@ -195,9 +196,15 @@ test('owned transfer streams close on success and failure', function (bool $clos
     $adapter->failure = $failure;
 
     foreach ([
-        fn () => FlysystemHelper::copy($payload, 'stream-target://copy.txt'),
-        fn () => FlysystemHelper::copyDirectory($source, 'stream-target://tree'),
-        fn () => StreamTransferHelper::copyLocalFileToPath($payload, 'stream-target://local.txt'),
+        static function () use ($payload): void {
+            FlysystemHelper::copy($payload, 'stream-target://copy.txt');
+        },
+        static function () use ($source): void {
+            FlysystemHelper::copyDirectory($source, 'stream-target://tree');
+        },
+        static function () use ($payload): void {
+            StreamTransferHelper::copyLocalFileToPath($payload, 'stream-target://local.txt');
+        },
     ] as $transfer) {
         $caught = null;
         try {
