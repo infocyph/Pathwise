@@ -42,13 +42,9 @@ trait UploadPublicationConcern
             throw new UploadException('Upload changed during controlled publication.');
         }
 
-        $sourceChecksum = $this->publicationChecksum($source);
-        $temporaryChecksum = $this->publicationChecksum($temporary);
-        if (
-            is_string($sourceChecksum)
-            && is_string($temporaryChecksum)
-            && !hash_equals($sourceChecksum, $temporaryChecksum)
-        ) {
+        $sourceChecksum = $this->publicationChecksum($source, $sourceSize);
+        $temporaryChecksum = $this->publicationChecksum($temporary, $sourceSize);
+        if (!hash_equals($sourceChecksum, $temporaryChecksum)) {
             throw new UploadException('Upload changed during controlled publication.');
         }
     }
@@ -174,12 +170,27 @@ trait UploadPublicationConcern
         $sourceResolution[0]->move($sourceResolution[1], $destinationResolution[1]);
     }
 
-    private function publicationChecksum(string $path): ?string
+    /**
+     * @throws UploadException
+     */
+    private function publicationChecksum(string $path, int $expectedSize): string
     {
         try {
-            return $this->storageChecksum($path, 'sha256');
-        } catch (\Throwable) {
-            return null;
+            $stream = $this->storageReadStream($path);
+            try {
+                $hash = hash_init('sha256');
+                if (hash_update_stream($hash, $stream) !== $expectedSize || !feof($stream)) {
+                    throw new UploadException('Unable to verify complete upload publication content.');
+                }
+
+                return hash_final($hash);
+            } finally {
+                fclose($stream);
+            }
+        } catch (UploadException $exception) {
+            throw $exception;
+        } catch (\Throwable $exception) {
+            throw new UploadException('Unable to verify upload publication content.', 0, $exception);
         }
     }
 

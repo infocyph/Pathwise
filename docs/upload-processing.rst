@@ -187,9 +187,11 @@ a published upload with failed cleanup; the destination is not rolled back.
 Partial temporary artifacts are cleaned on failure.
 
 For Flysystem/object storage, Pathwise uses temporary-object/move behavior the
-adapter can provide. It verifies size and checksum when the adapter exposes that
-capability, but it does not claim POSIX atomic rename, inode identity, symlink or
-Unix-mode guarantees for remote storage.
+adapter can provide. It verifies size and SHA-256 content using bounded streams
+before moving the staged object. Unreadable, incomplete or mismatched content
+fails publication rather than falling back to size-only validation. It does
+not claim atomic no-replacement, POSIX atomic rename, inode identity, symlink
+or Unix-mode guarantees for remote storage.
 
 If a remote move throws, the destination may already have been published.
 Pathwise reports an uncertain outcome rather than retrying the move, and never

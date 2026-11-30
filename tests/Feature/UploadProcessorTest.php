@@ -586,6 +586,11 @@ test('remote upload failure preserves source and never deletes an unowned stage'
                 if ($this->fault === 'cleanup') {
                     throw $this->failure;
                 }
+                if ($this->fault === 'corrupt') {
+                    parent::write($path, str_repeat('x', strlen('publication payload')), $config);
+
+                    return;
+                }
             }
             parent::writeStream($path, $contents, $config);
         }
@@ -631,18 +636,19 @@ test('remote upload failure preserves source and never deletes an unowned stage'
     $message = match ($fault) {
         'collision' => 'already exists',
         'cleanup' => 'staging cleanup also failed',
+        'corrupt' => 'Upload changed during controlled publication',
         default => 'outcome is uncertain',
     };
     expect($caught?->getMessage())->toContain($message)
-        ->and($caught?->getPrevious())->toBe($fault === 'collision' ? null : $failure)
+        ->and($caught?->getPrevious())->toBe(in_array($fault, ['collision', 'corrupt'], true) ? null : $failure)
         ->and(file_get_contents($source))->toBe('publication payload')
-        ->and($adapter->stageDeletes)->toBe(0);
+        ->and($adapter->stageDeletes)->toBe($fault === 'corrupt' ? 1 : 0);
     $destination = 'uploads/upload_' . hash('sha256', 'publication payload') . '.txt';
     expect($filesystem->fileExists($destination))->toBe($fault === 'move-after');
     if ($fault === 'move-after') {
         expect($filesystem->read($destination))->toBe('publication payload');
     }
-})->with(['collision', 'cleanup', 'move-after']);
+})->with(['collision', 'cleanup', 'move-after', 'corrupt']);
 
 test('remote image inspection rejects incomplete or oversized streams and cleans staging', function (bool $oversized): void {
     $adapter = new class($this->uploadDir . DIRECTORY_SEPARATOR . 'remote', $oversized) extends LocalFilesystemAdapter {
