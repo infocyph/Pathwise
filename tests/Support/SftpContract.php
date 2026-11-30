@@ -2,9 +2,13 @@
 
 declare(strict_types=1);
 
+use Infocyph\Pathwise\FileManager\FileCompression;
+use Infocyph\Pathwise\Storage\SftpAdapter;
 use Infocyph\Pathwise\Storage\StorageFactory;
+use Infocyph\Pathwise\Utils\FlysystemHelper;
 use League\Flysystem\FilesystemException;
 use League\Flysystem\UnableToCheckDirectoryExistence;
+use League\Flysystem\UnableToCheckFileExistence;
 use League\Flysystem\UnableToMoveFile;
 use League\Flysystem\UnableToWriteFile;
 use League\Flysystem\Visibility;
@@ -57,6 +61,16 @@ try {
     throw new RuntimeException('Incorrect host fingerprint was accepted.');
 } catch (UnableToCheckDirectoryExistence $exception) {
     sftpRequire($exception->getPrevious()?->getMessage() === 'SFTP host key verification failed.', 'Incorrect host-key failure.');
+}
+
+$rawAdapter = new SftpAdapter('127.0.0.1', 'pathwise-sftp', $credential, $fingerprint, $root, 2222);
+foreach (['/absolute', '../outside', 'nested/../outside', './relative', 'nested/.', "nul\0byte", 'nested\\outside'] as $unsafe) {
+    try {
+        $rawAdapter->fileExists($unsafe);
+        throw new RuntimeException('Unsafe raw adapter path was accepted.');
+    } catch (UnableToCheckFileExistence $exception) {
+        sftpRequire($exception->getPrevious() instanceof InvalidArgumentException, 'Invalid path was not rejected locally.');
+    }
 }
 
 $filesystem->createDirectory('nested');
@@ -124,6 +138,27 @@ try {
 } catch (UnableToWriteFile) {
     sftpRequire(!$filesystem->fileExists('nested/invalid.txt'), 'Invalid configuration mutated remote state.');
 }
+$brokenPair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+if ($brokenPair === false) {
+    throw new RuntimeException('Unable to allocate interrupted input fixture.');
+}
+[$brokenReader, $brokenWriter] = $brokenPair;
+try {
+    sftpRequire(stream_set_blocking($brokenReader, false), 'Cannot make fixture non-blocking.');
+    try {
+        $filesystem->writeStream('nested/interrupted.bin', $brokenReader);
+        throw new RuntimeException('An input stream without EOF was accepted as complete.');
+    } catch (UnableToWriteFile) {
+        sftpRequire(!feof($brokenReader), 'Caller-owned interrupted input was consumed or closed.');
+    }
+    $filesystem->write('nested/recovered.txt', 'fresh connection');
+    sftpRequire($filesystem->read('nested/recovered.txt') === 'fresh connection', 'Connection recovery failed.');
+    $filesystem->delete('nested/interrupted.bin');
+} finally {
+    fclose($brokenReader);
+    fclose($brokenWriter);
+}
+
 $filesystem->write('nested/empty.txt', '');
 sftpRequire($filesystem->read('nested/empty.txt') === '', 'Empty file failed.');
 
@@ -143,6 +178,23 @@ foreach ($filesystem->listContents('', true) as $entry) {
     $paths[] = $entry->path();
 }
 sftpRequire(in_array('nested/large.bin', $paths, true), 'Deep listing omitted file.');
+FlysystemHelper::mount('sftp-contract', $filesystem);
+try {
+    $filesystem->write('archive-source/a.txt', 'archive A');
+    $filesystem->write('archive-source/nested/b.txt', 'archive B');
+    $compressor = new FileCompression('sftp-contract://archives/contract.zip', true);
+    $compressor->compress('sftp-contract://archive-source')->save();
+    $extractor = new FileCompression('sftp-contract://archives/contract.zip');
+    $extractor->decompress('sftp-contract://archive-output');
+    sftpRequire($filesystem->read('archive-output/a.txt') === 'archive A', 'Remote archive output mismatch.');
+    sftpRequire($filesystem->read('archive-output/nested/b.txt') === 'archive B', 'Nested remote archive output mismatch.');
+    foreach (['archive-output', 'archive-source', 'archives'] as $directory) {
+        $filesystem->deleteDirectory($directory);
+    }
+} finally {
+    FlysystemHelper::reset();
+}
+
 $filesystem->delete('nested/text.txt');
 $filesystem->delete('nested/text.txt');
 sftpRequire(!$filesystem->fileExists('nested/text.txt'), 'File deletion failed.');
