@@ -234,3 +234,24 @@ test('it validates target-directory permissions', function (): void {
     expect(fn () => $this->manager->create('link', 'target', true, 01000))
         ->toThrow(InvalidArgumentException::class, 'permissions');
 });
+
+test('native symlink containment distinguishes POSIX backslash sibling paths', function (): void {
+    if (PHP_OS_FAMILY === 'Windows' || !symlinkTestCanRun($this->symlinkSupported, $this->workingDir)) {
+        return;
+    }
+
+    $outside = $this->linkRoot . '\\foreign';
+    mkdir($outside, 0700);
+    symlink($outside, $this->linkRoot . '/escape');
+
+    expect(fn () => $this->manager->create('escape/link', 'target', true))
+        ->toThrow(PolicyViolationException::class, 'Symlink parent must remain inside')
+        ->and(is_link($outside . '/link'))->toBeFalse();
+
+    $target = $this->targetRoot . '/literal\\name';
+    mkdir($target, 0700);
+
+    expect($this->manager->create('literal\\link', 'literal\\name'))->toBeTrue()
+        ->and(realpath($this->linkRoot . '/literal\\link'))->toBe(realpath($target))
+        ->and($this->manager->remove('literal\\link', 'literal\\name'))->toBeTrue();
+});

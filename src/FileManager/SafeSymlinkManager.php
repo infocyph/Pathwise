@@ -139,7 +139,7 @@ final readonly class SafeSymlinkManager
             throw new PolicyViolationException(sprintf('Symlink target does not resolve: %s', $target));
         }
 
-        $resolved = PathHelper::normalize($resolved);
+        $resolved = $this->nativePath($resolved);
         $this->assertInside($resolved, $this->targetRoot, 'Symlink target');
 
         return $resolved;
@@ -157,12 +157,12 @@ final readonly class SafeSymlinkManager
             throw new \InvalidArgumentException($label . ' must reference an existing directory.');
         }
 
-        return PathHelper::normalize($resolved);
+        return $this->nativePath($resolved);
     }
 
     private function comparisonKey(string $path): string
     {
-        $key = str_replace('\\', '/', PathHelper::normalize($path));
+        $key = PHP_OS_FAMILY === 'Windows' ? str_replace('\\', '/', $this->nativePath($path)) : $this->nativePath($path);
         if ($key !== '/' && preg_match('/^[A-Za-z]:\/$/', $key) !== 1) {
             $key = rtrim($key, '/');
         }
@@ -189,6 +189,15 @@ final readonly class SafeSymlinkManager
         }
 
         return $this->samePath($rawTarget, $target);
+    }
+
+    private function nativePath(string $path): string
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            return str_replace('/', '\\', $path);
+        }
+
+        return $path;
     }
 
     private function nearestExistingAncestor(string $path): string
@@ -248,9 +257,13 @@ final readonly class SafeSymlinkManager
             throw new PolicyViolationException($label . ' cannot contain parent-directory traversal.');
         }
 
+        if (PHP_OS_FAMILY === 'Windows' && preg_match('~^(?:[A-Za-z]:|[\\\\/])~', $path) === 1 && !PathHelper::isAbsolute($path)) {
+            throw new PolicyViolationException($label . ' must use an absolute or root-relative path.');
+        }
+
         $candidate = PathHelper::isAbsolute($path)
-            ? PathHelper::normalize($path)
-            : PathHelper::join($root, trim($path, '/\\'));
+            ? $this->nativePath($path)
+            : rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $this->nativePath($path);
         $this->assertInside($candidate, $root, $label, $allowRoot);
 
         return $candidate;
@@ -290,9 +303,9 @@ final readonly class SafeSymlinkManager
             throw new \RuntimeException(sprintf('Symlink parent does not exist: %s', dirname($link)));
         }
 
-        $parent = PathHelper::normalize($parent);
+        $parent = $this->nativePath($parent);
         $this->assertInside($parent, $this->linkRoot, 'Symlink parent');
-        $link = PathHelper::join($parent, basename($link));
+        $link = rtrim($parent, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename($link);
         $this->assertInside($link, $this->linkRoot, 'Symlink path', false);
 
         return $link;
