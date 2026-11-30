@@ -414,19 +414,16 @@ final class SftpAdapter implements FilesystemAdapter
     private function putStream(SFTP $client, string $location, mixed $stream): int
     {
         $size = 0;
-        $client->put(
-            $location,
-            static function (int $length) use ($stream, &$size): ?string {
-                $chunk = fread($stream, max(1, $length));
-                if ($chunk === false || ($chunk === '' && !feof($stream))) {
-                    throw new \RuntimeException('Unable to read complete SFTP input stream.');
-                }
-                $size += strlen($chunk);
+        $read = static function (int $length) use ($stream, &$size): ?string {
+            $chunk = fread($stream, max(1, $length));
+            if ($chunk === false || ($chunk === '' && !feof($stream))) {
+                throw new \RuntimeException('Unable to read complete SFTP input stream.');
+            }
+            $size += strlen($chunk);
 
-                return $chunk === '' ? null : $chunk;
-            },
-            SFTP::SOURCE_CALLBACK,
-        );
+            return $chunk === '' ? null : $chunk;
+        };
+        $client->put($location, $read, SFTP::SOURCE_CALLBACK);
 
         return $size;
     }
