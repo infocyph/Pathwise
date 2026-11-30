@@ -9,6 +9,27 @@ use Infocyph\Pathwise\Utils\FlysystemHelper;
 use League\Flysystem\Filesystem;
 use League\Flysystem\Local\LocalFilesystemAdapter;
 
+function requireQueueTestReservation(FileJobQueue $queue): QueueReservation
+{
+    return $queue->reserve() ?? throw new RuntimeException('Expected a queue reservation.');
+}
+
+/** @return array<string, mixed> */
+function readQueueTestState(string $path): array
+{
+    $json = file_get_contents($path);
+    if ($json === false) {
+        throw new RuntimeException('Unable to read queue fixture.');
+    }
+    $state = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+    if (!is_array($state) || array_filter(array_keys($state), 'is_int') !== []) {
+        throw new RuntimeException('Expected a queue state object.');
+    }
+
+    /** @var array<string, mixed> $state */
+    return $state;
+}
+
 beforeEach(function () {
     $this->queueFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . uniqid('queue_', true) . '.json';
 });
@@ -153,15 +174,14 @@ test('it exposes an explicit lease lifecycle', function () {
     $queue = new FileJobQueue($this->queueFile, reservationTimeout: 30);
     $jobId = $queue->enqueue('manual', ['key' => 'value'], 7);
 
-    $reservation = $queue->reserve();
+    $reservation = requireQueueTestReservation($queue);
 
-    expect($reservation)->toBeInstanceOf(QueueReservation::class)
-        ->and($reservation?->id)->toBe($jobId)
-        ->and($reservation?->leaseToken)->toMatch('/^lease_[a-f0-9]{32}$/')
-        ->and($reservation?->type)->toBe('manual')
-        ->and($reservation?->payload)->toBe(['key' => 'value'])
-        ->and($reservation?->priority)->toBe(7)
-        ->and($reservation?->expiresAt)->toBe(($reservation?->reservedAt ?? 0) + 30)
+    expect($reservation->id)->toBe($jobId)
+        ->and($reservation->leaseToken)->toMatch('/^lease_[a-f0-9]{32}$/')
+        ->and($reservation->type)->toBe('manual')
+        ->and($reservation->payload)->toBe(['key' => 'value'])
+        ->and($reservation->priority)->toBe(7)
+        ->and($reservation->expiresAt)->toBe($reservation->reservedAt + 30)
         ->and($queue->stats())->toMatchArray(['pending' => 0, 'processing' => 1, 'failed' => 0]);
 
     $renewed = $queue->renew($reservation);
@@ -171,9 +191,8 @@ test('it exposes an explicit lease lifecycle', function () {
     $queue->release($renewed);
     expect($queue->stats())->toMatchArray(['pending' => 1, 'processing' => 0, 'failed' => 0]);
 
-    $second = $queue->reserve();
-    expect($second)->toBeInstanceOf(QueueReservation::class)
-        ->and($second?->leaseToken)->not->toBe($reservation->leaseToken);
+    $second = requireQueueTestReservation($queue);
+    expect($second->leaseToken)->not->toBe($reservation->leaseToken);
 
     $queue->acknowledge($second);
     expect($queue->stats())->toMatchArray(['pending' => 0, 'processing' => 0, 'failed' => 0]);
@@ -182,11 +201,15 @@ test('it exposes an explicit lease lifecycle', function () {
 test('an expired or reclaimed lease cannot mutate queue state', function () {
     $queue = new FileJobQueue($this->queueFile, reservationTimeout: 5);
     $queue->enqueue('leased');
-    $workerA = $queue->reserve();
-    expect($workerA)->toBeInstanceOf(QueueReservation::class);
+    $workerA = requireQueueTestReservation($queue);
 
-    $state = json_decode((string) file_get_contents($this->queueFile), true, 512, JSON_THROW_ON_ERROR);
-    $state['processing'][0]['reservedAt'] = time() - 10;
+    $state = readQueueTestState($this->queueFile);
+    $processing = $state['processing'] ?? null;
+    if (!is_array($processing) || !is_array($processing[0] ?? null)) {
+        throw new RuntimeException('Expected a processing job.');
+    }
+    $processing[0]['reservedAt'] = time() - 10;
+    $state['processing'] = $processing;
     file_put_contents($this->queueFile, json_encode($state, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
 
     expect(fn () => $queue->acknowledge($workerA))->toThrow(QueueException::class, 'stale')
@@ -194,10 +217,9 @@ test('an expired or reclaimed lease cannot mutate queue state', function () {
         ->and(fn () => $queue->renew($workerA))->toThrow(QueueException::class, 'stale')
         ->and(fn () => $queue->fail($workerA, 'late failure'))->toThrow(QueueException::class, 'stale');
 
-    $workerB = $queue->reserve();
-    expect($workerB)->toBeInstanceOf(QueueReservation::class)
-        ->and($workerB?->id)->toBe($workerA?->id)
-        ->and($workerB?->leaseToken)->not->toBe($workerA?->leaseToken);
+    $workerB = requireQueueTestReservation($queue);
+    expect($workerB->id)->toBe($workerA->id)
+        ->and($workerB->leaseToken)->not->toBe($workerA->leaseToken);
 
     expect(fn () => $queue->acknowledge($workerA))->toThrow(QueueException::class, 'stale')
         ->and($queue->stats())->toMatchArray(['pending' => 0, 'processing' => 1, 'failed' => 0]);
@@ -269,21 +291,30 @@ test('it rejects duplicate job identifiers across queue buckets', function () {
 test('failed queue reservations retain bounded valid UTF-8 errors', function (): void {
     $queue = new FileJobQueue($this->queueFile);
     $queue->enqueue('utf8-case');
-    $reservation = $queue->reserve();
-    expect($reservation)->not->toBeNull();
+    $reservation = requireQueueTestReservation($queue);
     $queue->fail($reservation, str_repeat('x', 4095) . '😀');
-    $data = json_decode(file_get_contents($this->queueFile), true, 512, JSON_THROW_ON_ERROR);
-    $message = $data['failed'][0]['error'] ?? null;
-    expect($message)->toBeString()
-        ->and(strlen($message))->toBeLessThanOrEqual(4096)
+    $data = readQueueTestState($this->queueFile);
+    $failed = $data['failed'] ?? null;
+    $processing = $data['processing'] ?? null;
+    if (!is_array($failed) || !is_array($failed[0] ?? null) || !is_array($processing)) {
+        throw new RuntimeException('Expected failed and processing job lists.');
+    }
+    $message = $failed[0]['error'] ?? null;
+    if (!is_string($message)) {
+        throw new RuntimeException('Expected a stored error message.');
+    }
+    expect(strlen($message))->toBeLessThanOrEqual(4096)
         ->and(preg_match('//u', $message))->toBe(1)
-        ->and(count($data['processing']))->toBe(0);
+        ->and(count($processing))->toBe(0);
 
     $queue->enqueue('bad-byte');
-    $reservation = $queue->reserve();
-    expect($reservation)->not->toBeNull();
+    $reservation = requireQueueTestReservation($queue);
     $queue->fail($reservation, "bad\xFFmessage");
-    $data = json_decode(file_get_contents($this->queueFile), true, 512, JSON_THROW_ON_ERROR);
-    expect(preg_match('//u', $data['failed'][1]['error']))->toBe(1)
-        ->and(count($data['failed']))->toBe(2);
+    $data = readQueueTestState($this->queueFile);
+    $failed = $data['failed'] ?? null;
+    if (!is_array($failed) || !is_array($failed[1] ?? null) || !is_string($failed[1]['error'] ?? null)) {
+        throw new RuntimeException('Expected a second stored error message.');
+    }
+    expect(preg_match('//u', $failed[1]['error']))->toBe(1)
+        ->and(count($failed))->toBe(2);
 });

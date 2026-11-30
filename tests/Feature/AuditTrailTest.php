@@ -18,13 +18,17 @@ test('it writes JSON lines audit records', function () {
     $audit->log('delete', ['path' => '/tmp/file.txt']);
 
     $lines = file($logFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-    expect($lines)->toBeArray()->toHaveCount(2);
+    if ($lines === false || count($lines) !== 2) {
+        throw new RuntimeException('Expected two audit records.');
+    }
 
-    $first = json_decode((string) $lines[0], true);
-    $second = json_decode((string) $lines[1], true);
+    $first = json_decode($lines[0], true, flags: JSON_THROW_ON_ERROR);
+    $second = json_decode($lines[1], true, flags: JSON_THROW_ON_ERROR);
+    if (!is_array($first) || !is_array($second)) {
+        throw new RuntimeException('Expected audit record objects.');
+    }
 
-    expect($first)->toBeArray()
-        ->and($first['operation'] ?? null)->toBe('create')
+    expect($first['operation'] ?? null)->toBe('create')
         ->and($second['operation'] ?? null)->toBe('delete');
 
     if (is_file($logFile)) {
