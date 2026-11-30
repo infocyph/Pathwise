@@ -628,7 +628,7 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
                 $this->writeInitialized,
                 $this->localWorkingPath,
                 $this->filename,
-                fn(): \Throwable => new FileAccessException("Cannot write to file: {$this->filename}"),
+                fn(\Throwable $cause): FileAccessException => new FileAccessException("Cannot write to file: {$this->filename}", 0, $cause),
             );
         } finally {
             if ($this->cleanupLocalWorkingPath && is_string($this->localWorkingPath)) {

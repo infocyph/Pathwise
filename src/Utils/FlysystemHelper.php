@@ -34,6 +34,7 @@ final class FlysystemHelper
      * @param string $algorithm The hash algorithm to use. Defaults to 'sha256'.
      * @param FsConfig $config Additional configuration.
      * @return string|null The checksum, or null if the file doesn't exist or algorithm is unsupported.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function checksum(string $path, string $algorithm = 'sha256', array $config = []): ?string
     {
@@ -70,6 +71,8 @@ final class FlysystemHelper
      * @param string $source The source file path.
      * @param string $destination The destination file path.
      * @param FsConfig $config Additional configuration.
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
      */
     public static function copy(string $source, string $destination, array $config = []): void
     {
@@ -82,17 +85,7 @@ final class FlysystemHelper
 
             return;
         }
-        $stream = $sourceFilesystem->readStream($sourceLocation);
-
-        if (!is_resource($stream)) {
-            throw new \RuntimeException("Unable to read source stream: {$source}");
-        }
-
-        try {
-            $destinationFilesystem->writeStream($destinationLocation, $stream, $config);
-        } finally {
-            fclose($stream);
-        }
+        self::transferStream($destinationFilesystem, $destinationLocation, $sourceFilesystem->readStream($sourceLocation), $config);
     }
 
     /**
@@ -101,6 +94,9 @@ final class FlysystemHelper
      * @param string $source The source directory path.
      * @param string $destination The destination directory path.
      * @param FsConfig $config Additional configuration.
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function copyDirectory(string $source, string $destination, array $config = []): void
     {
@@ -131,16 +127,7 @@ final class FlysystemHelper
                 continue;
             }
 
-            $stream = $sourceFilesystem->readStream($itemPath);
-            if (!is_resource($stream)) {
-                throw new \RuntimeException("Unable to read stream for '{$itemPath}'.");
-            }
-
-            try {
-                $destinationFilesystem->writeStream($targetPath, $stream, $config);
-            } finally {
-                fclose($stream);
-            }
+            self::transferStream($destinationFilesystem, $targetPath, $sourceFilesystem->readStream($itemPath), $config);
         }
     }
 
@@ -149,6 +136,7 @@ final class FlysystemHelper
      *
      * @param string $path The directory path.
      * @param FsConfig $config Additional configuration.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function createDirectory(string $path, array $config = []): void
     {
@@ -160,6 +148,7 @@ final class FlysystemHelper
      * Delete a file.
      *
      * @param string $path The file path.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function delete(string $path): void
     {
@@ -171,6 +160,7 @@ final class FlysystemHelper
      * Delete a directory.
      *
      * @param string $path The directory path.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function deleteDirectory(string $path): void
     {
@@ -183,6 +173,7 @@ final class FlysystemHelper
      *
      * @param string $path The directory path.
      * @return bool True if the directory exists, false otherwise.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function directoryExists(string $path): bool
     {
@@ -196,6 +187,7 @@ final class FlysystemHelper
      *
      * @param string $path The file path.
      * @return bool True if the file exists, false otherwise.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function fileExists(string $path): bool
     {
@@ -209,6 +201,7 @@ final class FlysystemHelper
      *
      * @param string $path The path to check.
      * @return bool True if the path exists, false otherwise.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function has(string $path): bool
     {
@@ -271,6 +264,7 @@ final class FlysystemHelper
      *
      * @param string $path The file path.
      * @return int The last modified timestamp.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function lastModified(string $path): int
     {
@@ -285,6 +279,7 @@ final class FlysystemHelper
      * @param string $path The directory path.
      * @param bool $deep Whether to list recursively. Defaults to true.
      * @return list<array<string, mixed>> The list of contents.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function listContents(string $path, bool $deep = true): array
     {
@@ -302,6 +297,7 @@ final class FlysystemHelper
      * @param string $path The directory path.
      * @param bool $deep Whether to list recursively.
      * @return DirectoryListing<StorageAttributes> The directory listing.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function listContentsListing(string $path, bool $deep = true): DirectoryListing
     {
@@ -315,6 +311,7 @@ final class FlysystemHelper
      *
      * @param string $path The file path.
      * @return string|null The MIME type, or null if the file doesn't exist.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function mimeType(string $path): ?string
     {
@@ -348,6 +345,8 @@ final class FlysystemHelper
      * @param string $source The source file path.
      * @param string $destination The destination file path.
      * @param FsConfig $config Additional configuration.
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
      */
     public static function move(string $source, string $destination, array $config = []): void
     {
@@ -370,6 +369,9 @@ final class FlysystemHelper
      * @param string $source The source directory path.
      * @param string $destination The destination directory path.
      * @param FsConfig $config Additional configuration.
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function moveDirectory(string $source, string $destination, array $config = []): void
     {
@@ -405,6 +407,7 @@ final class FlysystemHelper
      *
      * @param string $path The file path.
      * @return string The file contents.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function read(string $path): string
     {
@@ -418,6 +421,7 @@ final class FlysystemHelper
      *
      * @param string $path The file path.
      * @return mixed The file stream resource.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function readStream(string $path): mixed
     {
@@ -477,6 +481,7 @@ final class FlysystemHelper
      *
      * @param string $path The file path.
      * @param string $visibility The visibility to set (e.g., 'public' or 'private').
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function setVisibility(string $path, string $visibility): void
     {
@@ -489,6 +494,7 @@ final class FlysystemHelper
      *
      * @param string $path The file path.
      * @return int The file size in bytes.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function size(string $path): int
     {
@@ -533,6 +539,7 @@ final class FlysystemHelper
      *
      * @param string $path The file path.
      * @return string The visibility.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function visibility(string $path): string
     {
@@ -547,6 +554,7 @@ final class FlysystemHelper
      * @param string $path The file path.
      * @param string $contents The contents to write.
      * @param FsConfig $config Additional configuration.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function write(string $path, string $contents, array $config = []): void
     {
@@ -560,6 +568,7 @@ final class FlysystemHelper
      * @param string $path The file path.
      * @param mixed $stream The stream resource.
      * @param FsConfig $config Additional configuration.
+     * @throws \League\Flysystem\FilesystemException
      */
     public static function writeStream(string $path, mixed $stream, array $config = []): void
     {
@@ -701,6 +710,26 @@ final class FlysystemHelper
         }
 
         return $normalized;
+    }
+
+    /**
+     * @param FsConfig $config
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     */
+    private static function transferStream(FilesystemOperator $filesystem, string $location, mixed $stream, array $config): void
+    {
+        if (!is_resource($stream)) {
+            throw new \RuntimeException("Unable to read stream for '{$location}'.");
+        }
+
+        try {
+            $filesystem->writeStream($location, $stream, $config);
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
     }
 
     /**

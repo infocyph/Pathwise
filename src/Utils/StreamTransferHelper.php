@@ -6,6 +6,10 @@ namespace Infocyph\Pathwise\Utils;
 
 final class StreamTransferHelper
 {
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     */
     public static function copyLocalFileToPath(string $localSource, string $destination): void
     {
         $stream = fopen($localSource, 'rb');
@@ -16,10 +20,16 @@ final class StreamTransferHelper
         try {
             FlysystemHelper::writeStream($destination, $stream);
         } finally {
-            fclose($stream);
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     */
     public static function syncLocalFileToPath(bool $enabled, ?string $localSource, string $destination): bool
     {
         if (!$enabled || !is_string($localSource) || !is_file($localSource)) {
@@ -32,7 +42,9 @@ final class StreamTransferHelper
     }
 
     /**
-     * @param callable(): \Throwable $exceptionFactory
+     * @template T of \Throwable
+     * @param callable(\Throwable): T $exceptionFactory
+     * @throws T
      */
     public static function syncLocalFileToPathOrThrow(
         bool $enabled,
@@ -42,8 +54,8 @@ final class StreamTransferHelper
     ): void {
         try {
             self::syncLocalFileToPath($enabled, $localSource, $destination);
-        } catch (\Throwable) {
-            throw $exceptionFactory();
+        } catch (\Throwable $cause) {
+            throw $exceptionFactory($cause);
         }
     }
 }

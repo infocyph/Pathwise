@@ -246,7 +246,7 @@ trait FsConcern
             $this->syncWorkingZipOnClose,
             $this->workingZipPath,
             $this->zipFilePath,
-            fn(): \Throwable => new CompressionException("Unable to stream ZIP archive: {$this->workingZipPath}"),
+            fn(\Throwable $cause): CompressionException => new CompressionException("Unable to stream ZIP archive: {$this->workingZipPath}", 0, $cause),
         );
     }
 

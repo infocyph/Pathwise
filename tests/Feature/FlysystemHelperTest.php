@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
+use Infocyph\Pathwise\Exceptions\FileAccessException;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
+use Infocyph\Pathwise\Utils\StreamTransferHelper;
+use League\Flysystem\Config;
 use League\Flysystem\Filesystem;
 use League\Flysystem\Local\LocalFilesystemAdapter;
 
@@ -136,3 +139,89 @@ test('it rejects directory copies and moves into their own subtree', function ()
         ->and(fn () => FlysystemHelper::moveDirectory($source, $source . DIRECTORY_SEPARATOR . 'move'))
         ->toThrow(InvalidArgumentException::class);
 });
+
+test('owned transfer streams close on success and failure', function (bool $closeInput): void {
+    $source = $this->helperDir . DIRECTORY_SEPARATOR . 'source';
+    FlysystemHelper::createDirectory($source);
+    $payload = $source . DIRECTORY_SEPARATOR . 'payload.txt';
+    FlysystemHelper::write($payload, 'stream-content');
+
+    $adapter = new class($this->helperDir . DIRECTORY_SEPARATOR . 'destination', $closeInput) extends LocalFilesystemAdapter {
+        public mixed $observedStream = null;
+
+        public ?RuntimeException $failure = null;
+
+        public function __construct(string $root, private readonly bool $closeInput)
+        {
+            parent::__construct($root);
+        }
+
+        /**
+         * @param resource $contents
+         */
+        #[\Override]
+        public function writeStream(string $path, $contents, Config $config): void
+        {
+            $this->observedStream = $contents;
+
+            try {
+                if ($this->failure !== null) {
+                    throw $this->failure;
+                }
+                parent::writeStream($path, $contents, $config);
+            } finally {
+                if ($this->closeInput) {
+                    fclose($contents);
+                }
+            }
+        }
+    };
+
+    FlysystemHelper::mount('stream-target', new Filesystem($adapter));
+
+    FlysystemHelper::copy($payload, 'stream-target://copy.txt');
+    expect(FlysystemHelper::read('stream-target://copy.txt'))->toBe('stream-content')
+        ->and(is_resource($adapter->observedStream))->toBeFalse();
+
+    FlysystemHelper::copyDirectory($source, 'stream-target://tree');
+    expect(FlysystemHelper::read('stream-target://tree/payload.txt'))->toBe('stream-content')
+        ->and(is_resource($adapter->observedStream))->toBeFalse();
+
+    StreamTransferHelper::copyLocalFileToPath($payload, 'stream-target://local.txt');
+    expect(FlysystemHelper::read('stream-target://local.txt'))->toBe('stream-content')
+        ->and(is_resource($adapter->observedStream))->toBeFalse();
+
+    $failure = new RuntimeException('Injected write failure.');
+    $adapter->failure = $failure;
+
+    foreach ([
+        fn () => FlysystemHelper::copy($payload, 'stream-target://copy.txt'),
+        fn () => FlysystemHelper::copyDirectory($source, 'stream-target://tree'),
+        fn () => StreamTransferHelper::copyLocalFileToPath($payload, 'stream-target://local.txt'),
+    ] as $transfer) {
+        $caught = null;
+        try {
+            $transfer();
+        } catch (RuntimeException $exception) {
+            $caught = $exception;
+        }
+        expect($caught)->toBe($failure)
+            ->and(is_resource($adapter->observedStream))->toBeFalse();
+    }
+
+    $caught = null;
+    try {
+        StreamTransferHelper::syncLocalFileToPathOrThrow(
+            true,
+            $payload,
+            'stream-target://local.txt',
+            fn (Throwable $cause): FileAccessException => new FileAccessException('Publication failed.', 0, $cause),
+        );
+    } catch (FileAccessException $exception) {
+        $caught = $exception;
+    }
+
+    expect($caught?->getPrevious())->toBe($failure)
+        ->and(is_resource($adapter->observedStream))->toBeFalse()
+        ->and(FlysystemHelper::read('stream-target://local.txt'))->toBe('stream-content');
+})->with([true, false]);
