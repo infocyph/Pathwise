@@ -555,6 +555,28 @@ test('chunk sessions enforce the cumulative upload limit before persisting repla
     expect(file_get_contents($destination))->toBe('abdef');
 });
 
+test('zero and upload chunk session IDs retain distinct manifests and payloads', function (): void {
+    $this->uploadProcessor->setDirectorySettings($this->uploadDir, false, $this->uploadDir);
+    $source = static fn (string $content): \Infocyph\Pathwise\StreamHandler\UploadSource
+        => \Infocyph\Pathwise\StreamHandler\UploadSource::fromMover(
+            static function (string $target) use ($content): void {
+                file_put_contents($target, $content);
+            },
+            clientFilename: 'chunk.part',
+        );
+
+    $zero = $this->uploadProcessor->processChunkUploadSource($source('zero'), '0', 0, 1, 'zero.txt');
+    $other = $this->uploadProcessor->processChunkUploadSource($source('other'), 'upload', 0, 1, 'other.txt');
+
+    expect($zero->complete)->toBeTrue()->and($other->complete)->toBeTrue();
+
+    $zeroPath = $this->uploadProcessor->finalizeChunkUpload('0');
+    $otherPath = $this->uploadProcessor->finalizeChunkUpload('upload');
+
+    expect(file_get_contents($zeroPath))->toBe('zero')
+        ->and(file_get_contents($otherPath))->toBe('other');
+});
+
 test('remote upload failure preserves source and never deletes an unowned stage', function (string $fault): void {
     $failure = new RuntimeException('Injected primary publication failure.');
     $adapter = new class($this->uploadDir . DIRECTORY_SEPARATOR . 'remote', $fault, $failure) extends LocalFilesystemAdapter {

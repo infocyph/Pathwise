@@ -124,15 +124,12 @@ trait UploadProcessorChunkConcern
 
     private function getChunkDirectory(string $uploadId): string
     {
-        $safeUploadId = preg_replace('/[^A-Za-z0-9_\-]/', '', $uploadId);
-        if ($safeUploadId === null || $safeUploadId === '' || $safeUploadId === '0') {
-            $safeUploadId = 'upload';
-        }
+        // Every caller has validated the session ID; preserve its exact identity.
         $baseTemp = $this->tempDir === null || $this->tempDir === '' || $this->tempDir === '0'
             ? sys_get_temp_dir()
             : rtrim($this->tempDir, '/\\');
 
-        return PathHelper::join($baseTemp, 'pathwise_chunks', $safeUploadId);
+        return PathHelper::join($baseTemp, 'pathwise_chunks', $uploadId);
     }
 
     private function getChunkManifestPath(string $uploadId): string

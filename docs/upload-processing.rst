@@ -219,6 +219,9 @@ Resumable Uploads
    }
 
 Upload IDs allow only letters, numbers, ``-`` and ``_`` and are length bounded.
+The valid ID ``0`` has its own session directory, distinct from ``upload``.
+Complete any legacy ``0`` sessions before upgrading; older versions stored them
+under the ambiguous ``upload`` directory.
 Chunk metadata is persisted in a manifest and must remain consistent across the
 session. ``ChunkUploadState`` exposes ``uploadId``, ``receivedChunks``,
 ``totalChunks`` and ``complete``.
