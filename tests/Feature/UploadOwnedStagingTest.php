@@ -21,6 +21,22 @@ function ownedStagingTempDirectory(string $prefix): string
     return $directory;
 }
 
+/**
+ * @param-out bool $owned
+ *
+ * @throws ReflectionException
+ * @throws UploadException
+ */
+function copyOwnedPublicationStage(
+    ReflectionMethod $copy,
+    UploadProcessor $processor,
+    string $source,
+    string $stage,
+    bool &$owned,
+): void {
+    $copy->invokeArgs($processor, [$source, $stage, 7, &$owned]);
+}
+
 beforeEach(function (): void {
     FlysystemHelper::reset();
     $this->uploadDir = ownedStagingTempDirectory('pathwise_owned_upload_dest_');
@@ -126,7 +142,7 @@ test('local publication stage ownership begins only after exclusive creation', f
     $owned = false;
 
     expect(function () use ($copy, $source, $stage, &$owned): void {
-        $copy->invokeArgs($this->processor, [$source, $stage, 7, &$owned]);
+        copyOwnedPublicationStage($copy, $this->processor, $source, $stage, $owned);
     })
         ->toThrow(UploadException::class, 'Unable to create destination-side upload staging file')
         ->and($owned)->toBeFalse()
@@ -135,7 +151,7 @@ test('local publication stage ownership begins only after exclusive creation', f
 
     $freshStage = PathHelper::join($this->uploadDir, 'fresh-stage.txt');
     try {
-        $copy->invokeArgs($this->processor, [$source, $freshStage, 7, &$owned]);
+        copyOwnedPublicationStage($copy, $this->processor, $source, $freshStage, $owned);
 
         expect($owned)->toBeTrue()
             ->and(file_get_contents($freshStage))->toBe('payload');
