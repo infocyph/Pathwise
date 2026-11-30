@@ -22,33 +22,33 @@ trait DirectoryOperationsSyncConcern
     {
         $this->runSilently(static fn(): bool => chmod($path, $permissions));
     }
+
     /**
      * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
      * @throws \League\Flysystem\FilesystemException
      */
-
     private function assertSourceDirectoryExists(): void
     {
         if (!FlysystemHelper::directoryExists($this->path)) {
             throw new DirectoryOperationException("Source directory does not exist: {$this->path}");
         }
     }
+
     /**
      * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
      * @throws \League\Flysystem\FilesystemException
      */
-
     private function assertZipSourceExists(string $source): void
     {
         if (!FlysystemHelper::fileExists($source)) {
             throw new DirectoryOperationException("ZIP source does not exist: {$source}");
         }
     }
+
     /**
      * @throws \Infocyph\Pathwise\Exceptions\NativeExecutionException
      * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException
      */
-
     private function attemptNativeCopy(string $destination, ?callable $progress): bool
     {
         if ($this->executionStrategy === ExecutionStrategy::NATIVE) {
@@ -89,8 +89,8 @@ trait DirectoryOperationsSyncConcern
             && $this->isLocalPath($this->path)
             && $this->isLocalPath($destination);
     }
-    /** @throws \League\Flysystem\FilesystemException */
 
+    /** @throws \League\Flysystem\FilesystemException */
     private function checksumsMatch(string $sourcePath, string $targetPath): bool
     {
         $sourceHash = FlysystemHelper::checksum($sourcePath, 'sha256');
@@ -105,11 +105,11 @@ trait DirectoryOperationsSyncConcern
             $this->unlinkFileSilently($path);
         }
     }
+
     /**
      * @throws \League\Flysystem\FilesystemException
      * @throws \RuntimeException
      */
-
     private function copyIfSyncRequired(
         string $sourcePath,
         string $targetPath,

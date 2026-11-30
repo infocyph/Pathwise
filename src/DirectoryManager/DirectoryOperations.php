@@ -618,8 +618,8 @@ class DirectoryOperations
 
         return $this;
     }
-    /** @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException */
 
+    /** @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException */
     private function assertDestinationOutsideSource(string $destination, string $operation): void
     {
         if (FlysystemHelper::isSameOrDescendant($this->path, $destination)) {

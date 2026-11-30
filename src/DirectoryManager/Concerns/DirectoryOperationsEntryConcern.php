@@ -63,8 +63,8 @@ trait DirectoryOperationsEntryConcern
 
         return PathHelper::join($basePath, $relativePath);
     }
-    /** @throws \League\Flysystem\FilesystemException */
 
+    /** @throws \League\Flysystem\FilesystemException */
     private function ensureDirectoryExists(string $path): string
     {
         $path = PathHelper::normalize($path);

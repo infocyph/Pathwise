@@ -67,11 +67,11 @@ trait DirectoryOperationsZipConcern
 
         return $this->addFlysystemContentsToZip($zip);
     }
+
     /**
      * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
      * @throws \Throwable
      */
-
     private function addFlysystemContentsToZip(ZipArchive $zip): string
     {
         $stagingDirectory = PathHelper::createTempDirectory('pathwise_zip_stage_');
@@ -122,8 +122,8 @@ trait DirectoryOperationsZipConcern
 
         return $stagingDirectory;
     }
-    /** @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException */
 
+    /** @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException */
     private function addLocalContentsToZip(ZipArchive $zip, string $zipPath): void
     {
         $normalizedZipPath = PathHelper::normalize($zipPath);
@@ -159,19 +159,19 @@ trait DirectoryOperationsZipConcern
             );
         }
     }
-    /** @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException */
 
+    /** @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException */
     private function assertDirectoryZipMutation(bool $succeeded, string $operation): void
     {
         if (!$succeeded) {
             throw new DirectoryOperationException("Unable to {$operation}.");
         }
     }
+
     /**
      * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
      * @throws \League\Flysystem\FilesystemException
      */
-
     private function assertRemoteZipTarget(string $target, bool $directory): void
     {
         if ($directory) {
@@ -258,8 +258,8 @@ trait DirectoryOperationsZipConcern
             }
         }
     }
-    /** @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException */
 
+    /** @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException */
     private function openZipArchive(string $zipPath, string $destination, bool $useLocalDestination): ZipArchive
     {
         $zip = new ZipArchive();
@@ -273,11 +273,11 @@ trait DirectoryOperationsZipConcern
 
         throw new DirectoryOperationException("Unable to create ZIP archive at '{$destination}'.");
     }
+
     /**
      * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
      * @throws \League\Flysystem\FilesystemException
      */
-
     private function persistZipToDestination(string $zipPath, string $destination): void
     {
         $stream = fopen($zipPath, 'rb');
@@ -327,8 +327,8 @@ trait DirectoryOperationsZipConcern
 
         return [$tempSource, true];
     }
-    /** @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException */
 
+    /** @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException */
     private function prepareZipPath(string $destination, bool $useLocalDestination): string
     {
         if (!$useLocalDestination) {
@@ -423,8 +423,8 @@ trait DirectoryOperationsZipConcern
             }
         }
     }
-    /** @throws \Infocyph\Pathwise\Exceptions\NativeExecutionException */
 
+    /** @throws \Infocyph\Pathwise\Exceptions\NativeExecutionException */
     private function tryNativeUnzip(string $localSource, string $source): bool
     {
         if ($this->executionStrategy === ExecutionStrategy::NATIVE) {
@@ -435,11 +435,11 @@ trait DirectoryOperationsZipConcern
 
         return false;
     }
+
     /**
      * @throws \Infocyph\Pathwise\Exceptions\NativeExecutionException
      * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException
      */
-
     private function tryNativeZip(string $destination, bool $useLocalDestination): bool
     {
         if ($this->executionStrategy === ExecutionStrategy::NATIVE) {
