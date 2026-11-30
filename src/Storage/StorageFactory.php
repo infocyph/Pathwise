@@ -24,7 +24,6 @@ final class StorageFactory
         'azure' => 'azure-blob-storage',
         'gcs' => 'google-cloud-storage',
         'gridfs' => 'mongodb-gridfs',
-        'sftp2' => 'sftp-v2',
         'sftp3' => 'sftp-v3',
         'zip' => 'ziparchive',
         'zip-archive' => 'ziparchive',
@@ -42,7 +41,6 @@ final class StorageFactory
         'azure-blob-storage' => ['package' => 'league/flysystem-azure-blob-storage', 'adapter_class' => 'League\\Flysystem\\AzureBlobStorage\\AzureBlobStorageAdapter'],
         'google-cloud-storage' => ['package' => 'league/flysystem-google-cloud-storage', 'adapter_class' => 'League\\Flysystem\\GoogleCloudStorage\\GoogleCloudStorageAdapter'],
         'mongodb-gridfs' => ['package' => 'league/flysystem-gridfs', 'adapter_class' => 'League\\Flysystem\\GridFS\\GridFSAdapter'],
-        'sftp-v2' => ['package' => 'league/flysystem-sftp-v2', 'adapter_class' => 'League\\Flysystem\\PhpseclibV2\\SftpAdapter'],
         'sftp-v3' => ['package' => 'league/flysystem-sftp-v3', 'adapter_class' => 'League\\Flysystem\\PhpseclibV3\\SftpAdapter'],
         'webdav' => ['package' => 'league/flysystem-webdav', 'adapter_class' => 'League\\Flysystem\\WebDAV\\WebDAVAdapter'],
         'ziparchive' => ['package' => 'league/flysystem-ziparchive', 'adapter_class' => 'League\\Flysystem\\ZipArchive\\ZipArchiveAdapter'],
@@ -80,6 +78,14 @@ final class StorageFactory
     public static function isOfficialDriver(string $driver): bool
     {
         return isset(self::OFFICIAL_DRIVERS[self::canonicalDriverName($driver)]);
+    }
+
+    /** @internal Reserved names for removed SFTP v2 driver. */
+    public static function assertNotRetiredDriver(string $driver): void
+    {
+        if (in_array(strtolower(trim($driver)), ['sftp-v2', 'sftp2'], true)) {
+            throw new \InvalidArgumentException('SFTP v2 support was removed in Pathwise 4.3. Configure a security-audited SFTP adapter explicitly.');
+        }
     }
 
     /** @return array<string, array{package: string, adapter_class: non-empty-string}> */
@@ -213,6 +219,7 @@ final class StorageFactory
             throw new \InvalidArgumentException('Storage "driver" must be a non-empty string.');
         }
 
+        self::assertNotRetiredDriver($driverInput);
         $driver = self::canonicalDriverName($driverInput);
         if ($driver === '') {
             throw new \InvalidArgumentException('Storage "driver" must be a non-empty string.');

@@ -38,7 +38,6 @@
         "league/flysystem-memory": "required for in-memory adapter support.",
         "league/flysystem-path-prefixing": "required for path-prefixing adapter wrapper support.",
         "league/flysystem-read-only": "required for read-only adapter wrapper support.",
-        "league/flysystem-sftp-v2": "required for SFTP (v2) adapter support.",
         "league/flysystem-sftp-v3": "required for SFTP (v3) adapter support.",
         "league/flysystem-webdav": "required for WebDAV adapter support.",
         "league/flysystem-ziparchive": "required for ZipArchive adapter support."

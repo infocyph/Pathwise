@@ -73,8 +73,6 @@ Pathwise maps these Flysystem driver keys:
      - ``league/flysystem-google-cloud-storage``
    * - ``mongodb-gridfs``
      - ``league/flysystem-gridfs``
-   * - ``sftp-v2``
-     - ``league/flysystem-sftp-v2``
    * - ``sftp-v3``
      - ``league/flysystem-sftp-v3``
    * - ``webdav``
@@ -83,10 +81,21 @@ Pathwise maps these Flysystem driver keys:
      - ``league/flysystem-ziparchive``
 
 Aliases such as ``s3``/``aws``, ``memory``, ``readonly``, ``gcs``, ``azure``,
-``sftp2``, ``sftp3`` and ``zip`` normalize to the canonical driver names.
+``sftp3`` and ``zip`` normalize to the canonical driver names.
 Optional adapter packages stay optional. If a selected adapter class is not
 installed, Pathwise returns an explicit install/configuration error rather than
 silently falling back.
+
+SFTP 4.3 Migration
+------------------
+
+The retired ``sftp-v2`` and ``sftp2`` driver names now fail explicitly, including
+in context-scoped factories. The historical v2 package was
+``league/flysystem-sftp``, not ``league/flysystem-sftp-v2``.
+Do not alias these names to another driver. The existing v3 integration uses
+phpseclib 3; its presence in the metadata is not security qualification.
+Use a maintained, advisory-clean adapter with verified host keys, and validate
+its dependency graph and remote behavior before production use.
 
 Prebuilt Adapter Example
 ------------------------

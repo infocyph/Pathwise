@@ -239,6 +239,7 @@ final class StorageContext
         $driver = $configuration['driver'] ?? null;
         if (is_string($driver)) {
             $normalizedDriver = self::normalizeName($driver);
+            StorageFactory::assertNotRetiredDriver($normalizedDriver);
             if (isset($this->drivers[$normalizedDriver])) {
                 $filesystem = ($this->drivers[$normalizedDriver])($configuration);
                 if (!$filesystem instanceof FilesystemOperator) {
@@ -275,6 +276,7 @@ final class StorageContext
             }
 
             $driver = self::normalizeName($name);
+            StorageFactory::assertNotRetiredDriver($driver);
             if (StorageFactory::isOfficialDriver($driver)) {
                 throw new \InvalidArgumentException(
                     "Storage driver name '{$name}' is reserved by an official driver.",
