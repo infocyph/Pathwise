@@ -74,7 +74,11 @@ function median(array $values): float
 $measure = static function (string $key, string $name) use ($trials): float {
     $values = [];
     foreach ($trials[$name] as $trial) {
-        $values[] = $trial[$key];
+        $value = $trial[$key] ?? null;
+        if (!is_int($value) && !is_float($value)) {
+            throw new RuntimeException('Missing numeric benchmark metric.');
+        }
+        $values[] = $value;
     }
 
     return median($values);

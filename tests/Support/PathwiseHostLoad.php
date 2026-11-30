@@ -7,20 +7,32 @@ const HOST_WORKERS = 2;
 const LOAD_BUDGETS = ['errors' => 0, 'p99_ms' => 1000, 'peak_rss_kb' => 524288,
     'rss_growth_kb' => 32768, 'fd_growth' => 32, 'rpm_regression_percent' => 2];
 
-/** Match physical worker cores and keep load generation off their SMT siblings. */
+/**
+ * Match physical worker cores and keep load generation off their SMT siblings.
+ * @return array{host: list<int>, clients: list<int>, isolated_generator: bool}
+ */
 function loadAffinity(): array
 {
+    /** @var array{host: list<int>, clients: list<int>, isolated_generator: bool}|null $affinity */
     static $affinity = null;
     if ($affinity !== null) {
         return $affinity;
     }
-    preg_match('/^Cpus_allowed_list:\s+([0-9,-]+)$/m', file_get_contents('/proc/self/status'), $matches);
+    $status = file_get_contents('/proc/self/status');
+    if (!is_string($status) || preg_match('/^Cpus_allowed_list:\s+([0-9,-]+)$/m', $status, $matches) !== 1) {
+        throw new RuntimeException('Unable to determine allowed CPU affinity.');
+    }
     $cores = [];
     foreach (explode(',', $matches[1]) as $range) {
         $bounds = array_map('intval', explode('-', $range));
         foreach (range($bounds[0], $bounds[1] ?? $bounds[0]) as $cpu) {
             $root = '/sys/devices/system/cpu/cpu' . $cpu . '/topology/';
-            $key = trim(file_get_contents($root . 'physical_package_id')) . ':' . trim(file_get_contents($root . 'core_id'));
+            $package = file_get_contents($root . 'physical_package_id');
+            $core = file_get_contents($root . 'core_id');
+            if (!is_string($package) || !is_string($core)) {
+                throw new RuntimeException('Unable to read CPU topology.');
+            }
+            $key = trim($package) . ':' . trim($core);
             $cores[$key][] = $cpu;
         }
     }
@@ -45,7 +57,12 @@ function loadCommand(string $role, array $command): array
     return array_merge(['taskset', '-c', implode(',', loadAffinity()[$role])], $command);
 }
 
-/** A process can disappear between samples; connection refusal is expected before readiness. */
+/**
+ * A process can disappear between samples; connection refusal is expected before readiness.
+ * @template T
+ * @param callable(): T $operation
+ * @return T|false
+ */
 function loadAttempt(callable $operation): mixed
 {
     set_error_handler(static function (int $severity, string $message): never {
@@ -60,15 +77,22 @@ function loadAttempt(callable $operation): mixed
     }
 }
 
+/** @param list<int|float> $values */
 function loadMedian(array $values): float
 {
+    if ($values === []) {
+        throw new RuntimeException('Cannot calculate a median without samples.');
+    }
     sort($values, SORT_NUMERIC);
     $count = count($values);
 
     return ($values[intdiv($count - 1, 2)] + $values[intdiv($count, 2)]) / 2;
 }
 
-/** Live process tree, including all workers; never use pre-load RSS or lifetime HWM. */
+/**
+ * Live process tree, including all workers; never use pre-load RSS or lifetime HWM.
+ * @return array{rss_kb: int, cpu_ticks: int, fds: int, pids: list<int>, at_ns: int|float}
+ */
 function loadResources(int $pid): array
 {
     $result = ['rss_kb' => 0, 'cpu_ticks' => 0, 'fds' => 0, 'pids' => [], 'at_ns' => hrtime(true)];
@@ -81,21 +105,37 @@ function loadResources(int $pid): array
         if (!is_string($status) || !is_string($stat) || !preg_match('/^VmRSS:\s+(\d+)\s+kB/m', $status, $matches)) {
             continue;
         }
-        $fields = preg_split('/\s+/', trim(substr($stat, strrpos($stat, ')') + 1)));
+        $endName = strrpos($stat, ')');
+        if ($endName === false) {
+            throw new RuntimeException('Malformed process statistics.');
+        }
+        $fields = preg_split('/\s+/', trim(substr($stat, $endName + 1)));
+        if ($fields === false || !isset($fields[11], $fields[12])) {
+            throw new RuntimeException('Incomplete process statistics.');
+        }
         $result['rss_kb'] += (int) $matches[1];
         $result['cpu_ticks'] += (int) $fields[11] + (int) $fields[12];
         $result['fds'] += count(glob($root . '/fd/*') ?: []);
         $result['pids'][] = $current;
-        $children = trim(loadAttempt(static fn() => file_get_contents($root . '/task/' . $current . '/children')) ?: '');
-        if ($children !== '') {
-            array_push($pending, ...array_map('intval', preg_split('/\s+/', $children)));
+        $children = loadAttempt(static fn() => file_get_contents($root . '/task/' . $current . '/children'));
+        if (is_string($children) && trim($children) !== '') {
+            $ids = preg_split('/\s+/', trim($children));
+            if ($ids === false) {
+                throw new RuntimeException('Malformed process children list.');
+            }
+            array_push($pending, ...array_map('intval', $ids));
         }
     }
 
     return $result;
 }
 
-/** Fixed-length HTTP/1.1 test client. Unsupported framing fails closed. */
+/**
+ * Fixed-length HTTP/1.1 test client. Unsupported framing fails closed.
+ * @param resource $socket
+ * @param-out bool $close
+ * @return array{int, string}
+ */
 function loadRequest(mixed $socket, string $path, bool $range = false, ?bool &$close = null): array
 {
     $request = "GET {$path} HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n"
@@ -112,34 +152,53 @@ function loadRequest(mixed $socket, string $path, bool $range = false, ?bool &$c
     if (!is_string($status) || !preg_match('/^HTTP\/1\.1 (\d{3}) /', $status, $matches)) {
         throw new RuntimeException('HTTP response missing or timed out.');
     }
+    [$length, $close] = loadResponseHeaders($socket);
+    $body = '';
+    $remaining = $length;
+    while ($remaining > 0) {
+        $chunk = fread($socket, min(65536, $remaining));
+        if ($chunk === false || $chunk === '') {
+            throw new RuntimeException('Incomplete HTTP body.');
+        }
+        $body .= $chunk;
+        $remaining -= strlen($chunk);
+    }
+
+    return [(int) $matches[1], $body];
+}
+
+/**
+ * @param resource $socket
+ * @return array{int, bool}
+ */
+function loadResponseHeaders(mixed $socket): array
+{
     $length = null;
     $close = false;
     while (($line = fgets($socket)) !== "\r\n") {
         if ($line === false) {
             throw new RuntimeException('Incomplete HTTP headers.');
         }
-        if (str_starts_with(strtolower($line), 'content-length:')) {
-            $length = (int) trim(substr($line, 15));
+        $header = strtolower($line);
+        if (str_starts_with($header, 'content-length:')) {
+            $value = trim(substr($line, 15));
+            if (preg_match('/^\d+$/D', $value) !== 1) {
+                throw new RuntimeException('Invalid HTTP content length.');
+            }
+            $length = (int) $value;
         }
-        if (str_starts_with(strtolower($line), 'connection:') && str_contains(strtolower($line), 'close')) {
+        if (str_starts_with($header, 'connection:') && str_contains($header, 'close')) {
             $close = true;
         }
     }
     if ($length === null || $length < 0 || $length > 1048576) {
         throw new RuntimeException('Unexpected HTTP body framing.');
     }
-    $body = '';
-    while (strlen($body) < $length) {
-        $chunk = fread($socket, min(65536, $length - strlen($body)));
-        if ($chunk === false || $chunk === '') {
-            throw new RuntimeException('Incomplete HTTP body.');
-        }
-        $body .= $chunk;
-    }
 
-    return [(int) $matches[1], $body];
+    return [$length, $close];
 }
 
+/** @return resource */
 function loadConnect(int $port): mixed
 {
     $socket = loadAttempt(static fn() => stream_socket_client('tcp://127.0.0.1:' . $port, timeout: 2));
@@ -156,8 +215,10 @@ final class LoadHost
     public readonly string $source;
     public readonly int $port;
     public readonly int $pid;
+    /** @var resource */
     private mixed $process;
     private string $root;
+    /** @var array<int, array<array-key, mixed>> */
     public array $workers = [];
     private bool $closed = false;
 
@@ -167,18 +228,31 @@ final class LoadHost
         $this->root = sys_get_temp_dir() . '/pathwise-load-' . bin2hex(random_bytes(8));
         mkdir($this->root, 0700);
         $reservation = stream_socket_server('tcp://127.0.0.1:0');
-        $this->port = (int) substr(strrchr(stream_socket_get_name($reservation, false), ':'), 1);
-        fclose($reservation);
-        $this->process = proc_open(loadCommand('host', [PHP_BINARY, '-d', 'opcache.enable_cli=1', __DIR__ . '/PathwiseHostBenchmark.php',
+        if (!is_resource($reservation)) {
+            throw new RuntimeException('Unable to reserve a test host port.');
+        }
+        try {
+            $address = stream_socket_get_name($reservation, false);
+            $port = is_string($address) ? strrchr($address, ':') : false;
+            if ($port === false) {
+                throw new RuntimeException('Unable to determine the reserved host port.');
+            }
+            $this->port = (int) substr($port, 1);
+        } finally {
+            fclose($reservation);
+        }
+        $process = proc_open(loadCommand('host', [PHP_BINARY, '-d', 'opcache.enable_cli=1', __DIR__ . '/PathwiseHostBenchmark.php',
             $this->source, '200', '--serve', '127.0.0.1:' . $this->port, (string) HOST_WORKERS,
             $bound ? 'bound' : 'unbound', $this->root . '/fixture']),
             [0 => ['file', '/dev/null', 'r'], 1 => ['file', $this->root . '/host.log', 'a'], 2 => ['file', $this->root . '/host.log', 'a']], $pipes);
-        if (!is_resource($this->process)) {
+        if (!is_resource($process)) {
             throw new RuntimeException('Unable to start owned HTTP test host.');
         }
+        $this->process = $process;
         $this->pid = proc_get_status($this->process)['pid'];
     }
 
+    /** @return list<array<array-key, mixed>> */
     public function ready(): array
     {
         $deadline = hrtime(true) + 20_000_000_000;
@@ -210,15 +284,20 @@ final class LoadHost
             foreach ($sockets as $socket) {
                 [$status, $body] = loadRequest($socket, '/ready');
                 $data = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
-                if ($status !== 200 || $data['selected_source'] !== $this->source || $data['loaded_sources'] === []) {
+                if ($status !== 200 || !is_array($data) || ($data['selected_source'] ?? null) !== $this->source) {
                     throw new RuntimeException('Host loaded wrong or missing revision.');
                 }
-                foreach ($data['loaded_sources'] as $entry) {
-                    if (!str_starts_with($entry['file'], $this->source . '/')) {
+                $sources = $data['loaded_sources'] ?? null;
+                $pid = $data['pid'] ?? null;
+                if (!is_array($sources) || $sources === [] || !is_int($pid) || $pid <= 0) {
+                    throw new RuntimeException('Host omitted required readiness evidence.');
+                }
+                foreach ($sources as $entry) {
+                    if (!is_array($entry) || !is_string($entry['file'] ?? null) || !str_starts_with($entry['file'], $this->source . '/')) {
                         throw new RuntimeException('Mixed Pathwise revisions in HTTP host.');
                     }
                 }
-                $this->workers[$data['pid']] = $data;
+                $this->workers[$pid] = $data;
             }
             if (count($this->workers) > HOST_WORKERS) {
                 throw new RuntimeException('Unexpected worker replacement.');
@@ -249,7 +328,10 @@ final class LoadHost
         proc_close($this->process);
         $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
         foreach ($iterator as $item) {
-            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+            if (!$item instanceof SplFileInfo) {
+                throw new RuntimeException('Invalid HTTP host cleanup entry.');
+            }
+            $item->isDir() && !$item->isLink() ? rmdir($item->getPathname()) : unlink($item->getPathname());
         }
         rmdir($this->root);
     }
