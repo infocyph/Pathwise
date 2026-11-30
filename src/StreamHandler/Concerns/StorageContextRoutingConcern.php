@@ -29,27 +29,6 @@ trait StorageContextRoutingConcern
     }
 
     /**
-     * @throws \League\Flysystem\FilesystemException
-     * @throws \RuntimeException
-     * @throws \InvalidArgumentException
-     */
-    private function storageChecksum(string $path, string $algorithm = 'sha256'): ?string
-    {
-        if (!in_array($algorithm, hash_algos(), true) || !$this->storageFileExists($path)) {
-            return null;
-        }
-
-        $resolved = $this->storageResolution($path);
-        if ($resolved === null) {
-            return FlysystemHelper::checksum($path, $algorithm);
-        }
-
-        [$filesystem, $location] = $resolved;
-
-        return $filesystem->checksum($location, ['checksum_algo' => $algorithm]);
-    }
-
-    /**
      * @throws \League\Flysystem\FilesystemException|\RuntimeException|\League\Flysystem\UnableToCopyFile
      * @throws \InvalidArgumentException
      */

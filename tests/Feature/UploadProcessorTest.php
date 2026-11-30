@@ -582,6 +582,8 @@ test('remote hash collision compares actual bytes rather than adapter checksums'
         #[\Override]
         public function checksum(string $path, Config $config): string
         {
+            unset($path, $config);
+
             return hash('sha256', 'payload');
         }
     };
