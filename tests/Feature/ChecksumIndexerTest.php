@@ -25,7 +25,7 @@ afterEach(function () {
         return;
     }
 
-    foreach (scandir($this->checksumDir) ?: [] as $item) {
+    foreach (($entries = scandir($this->checksumDir)) === false ? [] : $entries as $item) {
         if ($item === '.' || $item === '..') {
             continue;
         }
@@ -37,7 +37,7 @@ afterEach(function () {
     rmdir($this->checksumDir);
 
     if (is_dir($this->mountRoot)) {
-        foreach (scandir($this->mountRoot) ?: [] as $item) {
+        foreach (($entries = scandir($this->mountRoot)) === false ? [] : $entries as $item) {
             if ($item === '.' || $item === '..') {
                 continue;
             }

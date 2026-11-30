@@ -9,7 +9,11 @@ use Infocyph\Pathwise\Exceptions\DownloadException;
 /** Parses a single HTTP byte-range without retaining request-scoped state. */
 final class DownloadRangeParser
 {
-    /** @return array{int|null, int|null, bool} */
+    /**
+     * @return array{int|null, int|null, bool}
+     *
+     * @throws DownloadException
+     */
     public static function resolve(?string $rangeHeader, int $size, bool $enabled): array
     {
         if ($size === 0) {
@@ -38,7 +42,11 @@ final class DownloadRangeParser
         return self::resolveExplicitRange($startRaw, $endRaw, $size);
     }
 
-    /** @return array{int, int, true} */
+    /**
+     * @return array{int, int, true}
+     *
+     * @throws DownloadException
+     */
     private static function resolveExplicitRange(string $startRaw, string $endRaw, int $size): array
     {
         $start = (int) $startRaw;
@@ -57,7 +65,11 @@ final class DownloadRangeParser
         return [$start, min($end, $size - 1), true];
     }
 
-    /** @return array{int, int, true} */
+    /**
+     * @return array{int, int, true}
+     *
+     * @throws DownloadException
+     */
     private static function resolveSuffixRange(string $endRaw, int $size): array
     {
         $suffixLength = (int) $endRaw;

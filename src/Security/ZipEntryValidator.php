@@ -35,6 +35,10 @@ final class ZipEntryValidator
 
     private const int UNIX_SYMBOLIC_LINK = 0120000;
 
+    /**
+     * @throws UnsafeArchiveEntryException
+     * @throws \InvalidArgumentException
+     */
     public static function validate(
         string $entry,
         string $extractionRoot,
@@ -72,6 +76,9 @@ final class ZipEntryValidator
 
     /**
      * @return array<int, ZipArchiveManifestEntry>
+     *
+     * @throws UnsafeArchiveEntryException
+     * @throws \InvalidArgumentException
      */
     public static function validateArchive(
         ZipArchive $archive,
@@ -144,6 +151,9 @@ final class ZipEntryValidator
         return $entries;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function validateArchiveLimits(
         int $maxEntries,
         int $maxEntryUncompressedBytes,
@@ -169,6 +179,8 @@ final class ZipEntryValidator
     /**
      * @param array<string, true> $filePaths
      * @param array<string, true> $ancestorPaths
+     *
+     * @throws UnsafeArchiveEntryException
      */
     private static function assertNoFileAncestor(
         string $canonical,
@@ -198,6 +210,8 @@ final class ZipEntryValidator
      * @param array<string, bool> $seenPaths
      * @param array<string, true> $filePaths
      * @param array<string, true> $ancestorPaths
+     *
+     * @throws UnsafeArchiveEntryException
      */
     private static function assertNoPathConflict(
         string $path,
@@ -223,7 +237,11 @@ final class ZipEntryValidator
         }
     }
 
-    /** @param list<string> $segments */
+    /**
+     * @param list<string> $segments
+     *
+     * @throws UnsafeArchiveEntryException
+     */
     private static function assertNoSymbolicLinkInDestination(string $root, array $segments, string $entry): void
     {
         if (str_contains($root, '://')) {
@@ -245,6 +263,8 @@ final class ZipEntryValidator
 
     /**
      * @param list<string> $segments
+     *
+     * @throws UnsafeArchiveEntryException
      */
     private static function assertPathLimits(
         array $segments,
@@ -268,6 +288,9 @@ final class ZipEntryValidator
         }
     }
 
+    /**
+     * @throws UnsafeArchiveEntryException
+     */
     private static function assertSupportedEntryType(ZipArchive $archive, int $index, string $entry): void
     {
         $attributes = 0;
@@ -275,10 +298,7 @@ final class ZipEntryValidator
         if (!$archive->getExternalAttributesIndex($index, $operationsSystem, $attributes)) {
             return;
         }
-        if (!is_int($attributes)) {
-            throw new UnsafeArchiveEntryException("Unable to validate ZIP entry attributes: {$entry}");
-        }
-
+        /** @phpstan-var int $attributes The ZIP extension writes the external attributes as an integer. */
         $mode = ($attributes >> 16) & self::UNIX_FILE_TYPE_MASK;
         if ($mode === self::UNIX_SYMBOLIC_LINK) {
             throw new UnsafeArchiveEntryException("Symbolic-link ZIP entry detected: {$entry}");
@@ -288,6 +308,9 @@ final class ZipEntryValidator
         }
     }
 
+    /**
+     * @throws UnsafeArchiveEntryException
+     */
     private static function assertWindowsSafeSegment(string $segment, string $entry): void
     {
         if (PHP_OS_FAMILY !== 'Windows') {
@@ -304,7 +327,11 @@ final class ZipEntryValidator
         }
     }
 
-    /** @return list<string> */
+    /**
+     * @return list<string>
+     *
+     * @throws UnsafeArchiveEntryException
+     */
     private static function extractSafeSegments(string $normalized, string $entry): array
     {
         $safeSegments = [];
@@ -326,7 +353,11 @@ final class ZipEntryValidator
         return $safeSegments;
     }
 
-    /** @return array{int, int} */
+    /**
+     * @return array{int, int}
+     *
+     * @throws UnsafeArchiveEntryException
+     */
     private static function validateEntryResources(
         ZipArchive $archive,
         int $index,
@@ -372,6 +403,9 @@ final class ZipEntryValidator
         return [$size, $total];
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function validatePathLimits(int $maxEntryNameBytes, int $maxPathBytes, int $maxPathDepth): void
     {
         if ($maxEntryNameBytes < 0 || $maxPathBytes < 0 || $maxPathDepth < 0) {

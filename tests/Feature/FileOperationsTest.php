@@ -115,7 +115,11 @@ test('it sets file permissions', function () {
             ->and(is_writable($this->filePath))->toBeTrue();
     } else {
         // On Unix-based systems, check specific octal permissions.
-        expect(fileperms($this->filePath) & 0777)->toBe(0644);
+        $permissions = fileperms($this->filePath);
+        if ($permissions === false) {
+            throw new RuntimeException('Unable to read fixture permissions.');
+        }
+        expect($permissions & 0777)->toBe(0644);
     }
 });
 
@@ -128,6 +132,9 @@ test('it throws exception when setting invalid permissions', function () {
 test('it throws file access exception when lock timeout is reached', function () {
     $this->fileOperations->create();
     $fp = fopen($this->filePath, 'r+');
+    if (!is_resource($fp)) {
+        throw new RuntimeException('Unable to open test stream.');
+    }
     flock($fp, LOCK_EX);
 
     try {
@@ -141,7 +148,7 @@ test('it throws file access exception when lock timeout is reached', function ()
 test('it locks and unlocks the file', function () {
     $this->fileOperations->create();
     $this->fileOperations->openWithLock();
-    expect($this->fileOperations->unlock())->toBeInstanceOf(FileOperations::class);
+    expect($this->fileOperations->unlock())->toBe($this->fileOperations);
 });
 
 test('it copies and verifies checksum', function () {
@@ -167,6 +174,9 @@ test('rollback refuses to restore or remove a relative target redirected by a cw
     $first = $root . DIRECTORY_SEPARATOR . 'first' . DIRECTORY_SEPARATOR . 'target.txt';
     $second = $root . DIRECTORY_SEPARATOR . 'second' . DIRECTORY_SEPARATOR . 'target.txt';
     $previous = getcwd();
+    if ($previous === false) {
+        throw new RuntimeException('Unable to resolve test working directory.');
+    }
     try {
         if ($existing) {
             file_put_contents($first, 'original');
@@ -186,3 +196,17 @@ test('rollback refuses to restore or remove a relative target redirected by a cw
         (new \Infocyph\Pathwise\DirectoryManager\DirectoryOperations($root))->delete(true);
     }
 })->with([false, true]);
+
+test('line counts preserve physical blank lines without phantom EOF records', function (string $content, int $expected): void {
+    $this->fileOperations->create($content);
+    expect($this->fileOperations->getLineCount())->toBe($expected)
+        ->and($this->fileOperations->getLineCount())->toBe($expected);
+})->with([
+    ['', 0],
+    ["\n", 1],
+    ["a\n", 1],
+    ["a\n\n", 2],
+    ["a\r\nb", 2],
+    ["a\r\nb\r\n", 2],
+    [str_repeat('x', 65_536) . "\n0", 2],
+]);

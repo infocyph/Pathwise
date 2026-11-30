@@ -45,6 +45,7 @@ use Psr\Log\LoggerInterface;
  *     malwareScanStatus: string,
  *     strictContentTypeValidation: bool
  * }
+ * @api
  */
 class UploadProcessor
 {
@@ -88,7 +89,7 @@ class UploadProcessor
     /** @var list<string> */
     private array $blockedExtensions = ['php', 'phtml', 'phar', 'exe', 'sh', 'bat', 'cmd', 'com'];
 
-    private LoggerInterface $logger;
+    private ?LoggerInterface $logger = null;
 
     private MalwareScanMode $malwareScanMode = MalwareScanMode::WHEN_CONFIGURED;
 
@@ -110,7 +111,7 @@ class UploadProcessor
 
     private ?string $tempDir = null;
 
-    private string $uploadDir;
+    private string $uploadDir = '';
 
     private bool $useDateDirectories = false;
 
@@ -120,15 +121,16 @@ class UploadProcessor
      * Finalize a resumable upload by assembling all uploaded chunks.
      *
      * @param string $uploadId The unique upload identifier.
+     *
      * @return string The path to the final assembled file.
+     *
      * @throws UploadException If the upload directory is not set or chunks are missing.
+     * @throws \LogicException|\Throwable
      */
     public function finalizeChunkUpload(string $uploadId): string
     {
         $this->checkpointRunwire();
-        if (!isset($this->uploadDir) || $this->uploadDir === '') {
-            throw new UploadException('Upload directory is not set.');
-        }
+        $this->assertUploadDirectoryConfigured();
 
         $this->validateUploadId($uploadId);
         $this->assertStrictUploadSizeLimitConfigured();
@@ -150,9 +152,7 @@ class UploadProcessor
                 $this->validateFinalizedUpload($stagingPath);
                 $destination = $this->finalizeIncomingFile($stagingPath, $extension);
             } catch (\Throwable $exception) {
-                if ($this->storageFileExists($stagingPath)) {
-                    $this->storageDelete($stagingPath);
-                }
+                $this->cleanupFailedUploadStage($stagingPath, $exception);
 
                 throw $exception;
             }
@@ -171,7 +171,7 @@ class UploadProcessor
     public function getInfo(): array
     {
         return [
-            'uploadDir' => $this->uploadDir ?? 'Not Set',
+            'uploadDir' => $this->uploadDir === '' ? 'Not Set' : $this->uploadDir,
             'useDateDirectories' => $this->useDateDirectories,
             'tempDir' => $this->tempDir ?? sys_get_temp_dir(),
             'allowedFileTypes' => $this->allowedFileTypes,
@@ -209,6 +209,9 @@ class UploadProcessor
      *
      * @param array<string, mixed> $file File metadata using the same keys as $_FILES.
      * @param array<string, scalar|null> $metadata Explicit audit metadata for the log entry.
+     *
+     * @throws UploadException|FileSizeExceededException
+     * @throws \Throwable
      */
     public function ingestFile(array $file, array $metadata = []): string
     {
@@ -219,6 +222,8 @@ class UploadProcessor
      * Ingest a framework-neutral source through a Pathwise-owned local staging file.
      *
      * @param array<string, scalar|null> $metadata Explicit audit metadata for the log entry.
+     *
+     * @throws UploadException|\Throwable
      */
     public function ingestSource(UploadSource $source, array $metadata = []): string
     {
@@ -237,7 +242,10 @@ class UploadProcessor
      * @param int $chunkIndex The index of this chunk (0-based).
      * @param int $totalChunks Total number of chunks expected.
      * @param string $originalFilename The original filename.
+     *
      * @throws UploadException If the upload directory is not set.
+     * @throws FileSizeExceededException
+     * @throws \LogicException|\Throwable
      */
     public function processChunkUpload(
         array $chunkFile,
@@ -269,7 +277,12 @@ class UploadProcessor
         );
     }
 
-    /** Process a framework-neutral upload source as one resumable chunk. */
+    /**
+     * Process a framework-neutral upload source as one resumable chunk.
+     *
+     * @throws UploadException|FileSizeExceededException
+     * @throws \LogicException|\Throwable
+     */
     public function processChunkUploadSource(
         UploadSource $source,
         string $uploadId,
@@ -288,8 +301,12 @@ class UploadProcessor
      *
      * @param array<string, mixed> $file The file data from $_FILES.
      * @param array<string, scalar|null> $metadata Explicit audit metadata for the log entry.
+     *
      * @return string The path to the saved file.
+     *
      * @throws UploadException If validation fails or upload directory is not set.
+     * @throws FileSizeExceededException
+     * @throws \Throwable
      */
     public function processUpload(array $file, array $metadata = []): string
     {
@@ -301,6 +318,8 @@ class UploadProcessor
      *
      * @param int $maxChunkCount Maximum number of chunks allowed (0 for unlimited).
      * @param int $maxChunkSize Maximum size per chunk in bytes (0 for unlimited).
+     *
+     * @throws UploadException
      */
     public function setChunkLimits(int $maxChunkCount = 0, int $maxChunkSize = 0): void
     {
@@ -317,6 +336,11 @@ class UploadProcessor
      * @param string $uploadDir The upload directory path.
      * @param bool $useDateDirectories Whether to use date-based subdirectories.
      * @param string|null $tempDir The temporary directory path (null for system default).
+     *
+     * @throws UploadException
+     * @throws \League\Flysystem\FilesystemException|\League\Flysystem\UnableToCreateDirectory
+     * @throws \InvalidArgumentException
+     * @throws \RuntimeException
      */
     public function setDirectorySettings(string $uploadDir, bool $useDateDirectories = false, ?string $tempDir = null): void
     {
@@ -349,6 +373,8 @@ class UploadProcessor
      *
      * @param int $maxImageWidth Maximum image width in pixels (0 for unlimited).
      * @param int $maxImageHeight Maximum image height in pixels (0 for unlimited).
+     *
+     * @throws UploadException
      */
     public function setImageValidationSettings(int $maxImageWidth = 0, int $maxImageHeight = 0): void
     {
@@ -422,6 +448,8 @@ class UploadProcessor
      *
      * @param list<string> $allowedFileTypes Array of allowed MIME types.
      * @param int $maxFileSize Maximum file size in bytes.
+     *
+     * @throws UploadException
      */
     public function setValidationSettings(array $allowedFileTypes, int $maxFileSize): void
     {
@@ -443,26 +471,29 @@ class UploadProcessor
         };
     }
 
+    /**
+     * @throws UploadException
+     */
     private function assertUploadDirectoryConfigured(): void
     {
-        if (!isset($this->uploadDir) || $this->uploadDir === '') {
+        if ($this->uploadDir === '') {
             throw new UploadException('Upload directory is not set.');
         }
     }
 
-    /** Generate a unique file name based on the strategy and caller info. */
+    /**
+     * Generate a unique file name based on the strategy and caller info.
+     *
+     * @throws UploadException
+     */
     private function generateFileName(?string $dataSource, string $extension): string
     {
         $identifier = match ($this->namingStrategy) {
             'timestamp' => sprintf('%d_%s', time(), bin2hex(random_bytes(8))),
             default => $dataSource !== null
-                ? $this->storageChecksum($dataSource, 'sha256')
+                ? $this->publicationChecksum($dataSource, $this->storageSize($dataSource))
                 : bin2hex(random_bytes(32)),
         };
-        if (!is_string($identifier)) {
-            throw new UploadException('Unable to generate upload file name.');
-        }
-
         $extension = ltrim($extension, '.');
 
         return $extension !== ''
@@ -494,6 +525,10 @@ class UploadProcessor
         };
     }
 
+    /**
+     * @throws UploadException
+     * @throws \InvalidArgumentException
+     */
     private function persistMaterializedChunk(
         UploadMaterialization $materialization,
         string $uploadId,
@@ -513,7 +548,6 @@ class UploadProcessor
                 $this->storageCreateDirectory($chunkDirectory);
             }
 
-            /** @var ChunkManifest $manifest */
             $manifest = $this->loadChunkManifest($uploadId) ?? [
                 'uploadId' => $uploadId,
                 'originalFilename' => $originalFilename,
@@ -539,7 +573,12 @@ class UploadProcessor
         });
     }
 
-    /** @param null|callable(): void $afterPersist */
+    /**
+     * @param null|callable(): void $afterPersist
+     *
+     * @throws UploadException|FileSizeExceededException
+     * @throws \LogicException|\Throwable
+     */
     private function processChunkSource(
         UploadSource $source,
         string $uploadId,
@@ -581,6 +620,9 @@ class UploadProcessor
     /**
      * @param array<string, mixed> $file
      * @param array<string, scalar|null> $metadata
+     *
+     * @throws UploadException|FileSizeExceededException
+     * @throws \Throwable
      */
     private function processIncomingFile(array $file, bool $requireHttpUpload, array $metadata): string
     {
@@ -621,7 +663,13 @@ class UploadProcessor
         );
     }
 
-    /** @return array{string, string} */
+    /**
+     * @return array{string, string}
+     *
+     * @throws UploadException
+     * @throws FileSizeExceededException
+     * @throws \LogicException|\Throwable|\League\Flysystem\FilesystemException
+     */
     private function processMaterializedUpload(UploadMaterialization $materialization): array
     {
         $this->checkpointRunwire();
@@ -638,6 +686,8 @@ class UploadProcessor
     /**
      * @param array<string, scalar|null> $metadata
      * @param null|callable(): void $afterPersist
+     *
+     * @throws \Throwable
      */
     private function processSource(UploadSource $source, array $metadata, ?callable $afterPersist = null): string
     {

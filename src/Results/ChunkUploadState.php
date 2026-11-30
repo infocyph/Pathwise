@@ -8,6 +8,9 @@ use InvalidArgumentException;
 
 final readonly class ChunkUploadState
 {
+    /**
+     * @throws InvalidArgumentException
+     */
     public function __construct(
         public string $uploadId,
         public int $receivedChunks,

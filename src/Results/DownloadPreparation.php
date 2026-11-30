@@ -8,7 +8,11 @@ use InvalidArgumentException;
 
 final readonly class DownloadPreparation
 {
-    /** @param array<string, string> $headers */
+    /**
+     * @param array<string, string> $headers
+     *
+     * @throws InvalidArgumentException
+     */
     public function __construct(
         public string $path,
         public string $fileName,

@@ -9,6 +9,9 @@ use Infocyph\Pathwise\StreamHandler\UploadSource;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
 use Infocyph\Pathwise\Utils\PathHelper;
 
+/**
+ * @throws RuntimeException
+ */
 function uploadSourceTempDirectory(string $prefix): string
 {
     $directory = PathHelper::join(sys_get_temp_dir(), $prefix . bin2hex(random_bytes(8)));
@@ -67,7 +70,7 @@ test('it ingests framework mover sources and cleans Pathwise staging', function 
 
 test('materialized upload state uses private permissions', function (): void {
     if (PHP_OS_FAMILY === 'Windows') {
-        expect(true)->toBeTrue();
+        expect(PHP_OS_FAMILY)->toBe('Windows');
 
         return;
     }
@@ -177,7 +180,7 @@ test('caller owned streams stay open and are read from their current position', 
     );
 
     expect(file_get_contents($destination))->toBe('body')
-        ->and(is_resource($stream))->toBeTrue();
+        ->and(get_resource_type($stream))->toBe('stream');
 
     fclose($stream);
 });
@@ -258,7 +261,7 @@ test('bounded stream staging reads no more than limit plus one byte from caller 
         expect(fn () => $this->processor->ingestSource($source))
             ->toThrow(FileSizeExceededException::class, 'Exceeded file size limit')
             ->and(ftell($stream))->toBe(17)
-            ->and(is_resource($stream))->toBeTrue()
+            ->and(get_resource_type($stream))->toBe('stream')
             ->and(glob($this->stagingDir . DIRECTORY_SEPARATOR . 'pathwise-upload-*'))->toBe([]);
     } finally {
         fclose($stream);
@@ -277,7 +280,7 @@ test('bounded materialization permits exactly the configured byte ceiling', func
     try {
         $destination = $this->processor->ingestSource(UploadSource::fromStream($stream, 'exact.txt'));
         expect(file_get_contents($destination))->toBe('four')
-            ->and(is_resource($stream))->toBeTrue();
+            ->and(get_resource_type($stream))->toBe('stream');
     } finally {
         fclose($stream);
     }

@@ -10,6 +10,9 @@ use League\Flysystem\Filesystem;
 use League\Flysystem\FilesystemOperator;
 use League\Flysystem\Local\LocalFilesystemAdapter;
 
+/**
+ * @throws RuntimeException
+ */
 function storageContextTempDirectory(string $prefix): string
 {
     $directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $prefix . bin2hex(random_bytes(8));
@@ -157,7 +160,7 @@ test('it rejects invalid topology and unsafe logical paths', function (): void {
             ->and(fn () => new StorageContext(
                 ['local' => ['driver' => 'local', 'root' => $root]],
                 'local',
-                ['s3' => static fn (array $config): FilesystemOperator => StorageFactory::createFilesystem($config)],
+                ['s3' => static fn (): FilesystemOperator => StorageFactory::createFilesystem(['driver' => 'local', 'root' => $root])],
             ))->toThrow(InvalidArgumentException::class, 'reserved')
             ->and(fn () => $context->resolve('../outside.txt'))
             ->toThrow(InvalidArgumentException::class, 'parent-directory traversal')

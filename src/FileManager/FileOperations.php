@@ -19,6 +19,7 @@ use Infocyph\Pathwise\Utils\PathHelper;
 use SplFileInfo;
 use SplFileObject;
 
+/** @api */
 class FileOperations
 {
     protected ?SplFileObject $file = null;
@@ -43,6 +44,9 @@ class FileOperations
 
     /**
      * Append content to the file.
+     *
+     * @throws FileAccessException
+     * @throws UnsupportedStorageOperationException
      */
     public function append(string $content, bool $lock = true): self
     {
@@ -61,6 +65,12 @@ class FileOperations
 
     /**
      * Append to adapter-backed storage by explicitly replacing the complete object.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws FileAccessException
+     * @throws UnsupportedStorageOperationException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function appendEmulated(string $content): self
     {
@@ -80,6 +90,9 @@ class FileOperations
      * Begin a transaction for atomic file operations.
      *
      * @return self This instance for method chaining.
+     *
+     * @throws TransactionStateException
+     * @throws UnsupportedStorageOperationException
      */
     public function beginTransaction(): self
     {
@@ -97,6 +110,8 @@ class FileOperations
      * Commit the current transaction.
      *
      * @return self This instance for method chaining.
+     *
+     * @throws TransactionStateException
      */
     public function commitTransaction(): self
     {
@@ -110,6 +125,9 @@ class FileOperations
 
     /**
      * Copy the file to a new location.
+     *
+     * @throws UnsupportedStorageOperationException|FileAccessException
+     * @throws NativeExecutionException
      */
     public function copy(string $destination, ?callable $progress = null): self
     {
@@ -128,6 +146,12 @@ class FileOperations
 
     /**
      * Copy file and verify integrity using checksum.
+     *
+     * @throws FileAccessException|\League\Flysystem\FilesystemException
+     * @throws UnsupportedStorageOperationException
+     * @throws NativeExecutionException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function copyWithVerification(string $destination, string $algorithm = 'sha256'): self
     {
@@ -148,6 +172,11 @@ class FileOperations
 
     /**
      * Create or overwrite the file with optional content.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws UnsupportedStorageOperationException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function create(?string $content = ''): self
     {
@@ -161,13 +190,17 @@ class FileOperations
 
     /**
      * Delete the file.
+     *
+     * @throws FileAccessException
+     * @throws FileNotFoundException|UnsupportedStorageOperationException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function delete(): self
     {
         $this->assertPolicy('delete', $this->filePath);
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File does not exist at $this->filePath.");
-        }
+        $this->assertExists("File does not exist at $this->filePath.");
         $this->recordFileState($this->filePath);
 
         try {
@@ -182,6 +215,10 @@ class FileOperations
 
     /**
      * Check if a file exists at the given path.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function exists(): bool
     {
@@ -189,14 +226,29 @@ class FileOperations
     }
 
     /**
-     * Get the line count of the file using SplFileObject.
+     * Count physical lines without counting a phantom record at EOF.
+     *
+     * @throws FileAccessException
+     * @throws UnsupportedStorageOperationException
      */
     public function getLineCount(): int
     {
         $file = $this->requireFile();
-        $file->seek(PHP_INT_MAX);
+        $file->rewind();
+        $count = 0;
+        $lastByte = '';
+        while (!$file->eof()) {
+            $chunk = $file->fread(65_536);
+            if ($chunk === false || ($chunk === '' && !$file->eof())) {
+                throw new FileAccessException("Unable to count lines in {$this->filePath}.");
+            }
+            if ($chunk !== '') {
+                $count += substr_count($chunk, "\n");
+                $lastByte = $chunk[strlen($chunk) - 1];
+            }
+        }
 
-        return $file->key() + 1;
+        return $count + (int) ($lastByte !== '' && $lastByte !== "\n");
     }
 
     /**
@@ -212,6 +264,11 @@ class FileOperations
      *     mime_type: string|null,
      *     extension: string
      * }
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws UnsupportedStorageOperationException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function getMetadata(): array
     {
@@ -234,12 +291,13 @@ class FileOperations
      * Check if a file is readable.
      *
      * @throws FileNotFoundException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function isReadable(): bool
     {
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File not found at $this->filePath.");
-        }
+        $this->assertExists("File not found at $this->filePath.");
 
         if (!FlysystemHelper::isLocalPath($this->filePath)) {
             return true;
@@ -252,6 +310,7 @@ class FileOperations
      * Open the file with a lock, optionally with a timeout.
      *
      * @throws FileAccessException
+     * @throws UnsupportedStorageOperationException
      */
     public function openWithLock(bool $exclusive = true, int $timeout = 0): self
     {
@@ -276,14 +335,17 @@ class FileOperations
      * Get the public URL for this file.
      *
      * @param array<string, mixed> $config Additional configuration for URL generation.
+     *
      * @return string The public URL.
+     *
      * @throws FileNotFoundException If the file does not exist.
+     * @throws \RuntimeException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \InvalidArgumentException
      */
     public function publicUrl(array $config = []): string
     {
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File not found at $this->filePath.");
-        }
+        $this->assertExists("File not found at $this->filePath.");
 
         return FlysystemHelper::publicUrl($this->filePath, $config);
     }
@@ -292,6 +354,9 @@ class FileOperations
      * Read content from the file.
      *
      * @throws FileNotFoundException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function read(): string
     {
@@ -304,7 +369,11 @@ class FileOperations
      * Read the file as a stream.
      *
      * @return mixed The file stream resource.
+     *
      * @throws FileNotFoundException If the file is not readable.
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function readStream(): mixed
     {
@@ -315,6 +384,9 @@ class FileOperations
 
     /**
      * Rename or move the file to a new location.
+     *
+     * @throws FileAccessException
+     * @throws UnsupportedStorageOperationException
      */
     public function rename(string $newPath): self
     {
@@ -341,6 +413,9 @@ class FileOperations
      * Rollback the current transaction, reverting all changes.
      *
      * @return self This instance for method chaining.
+     *
+     * @throws TransactionStateException
+     * @throws \Infocyph\Pathwise\Exceptions\TransactionRollbackException
      */
     public function rollbackTransaction(?\Throwable $originalFailure = null): self
     {
@@ -362,7 +437,14 @@ class FileOperations
         return $this;
     }
 
-    /** @return list<string> */
+    /**
+     * @return list<string>
+     *
+     * @throws UnsupportedStorageOperationException|NativeExecutionException
+     * @throws \League\Flysystem\FilesystemException|FileAccessException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     public function searchContent(string $searchTerm): array
     {
         if ($this->executionStrategy === ExecutionStrategy::NATIVE) {
@@ -422,6 +504,9 @@ class FileOperations
 
     /**
      * Set file group.
+     *
+     * @throws FileAccessException
+     * @throws UnsupportedStorageOperationException
      */
     public function setGroup(int $groupId): self
     {
@@ -435,6 +520,9 @@ class FileOperations
 
     /**
      * Set file owner.
+     *
+     * @throws FileAccessException
+     * @throws UnsupportedStorageOperationException
      */
     public function setOwner(int $ownerId): self
     {
@@ -448,14 +536,18 @@ class FileOperations
 
     /**
      * Set file permissions.
+     *
+     * @throws FileAccessException
+     * @throws UnsupportedStorageOperationException|FileNotFoundException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function setPermissions(int $permissions): self
     {
         $this->assertLocalOperation('POSIX permissions');
         $this->assertPolicy('set-permissions', $this->filePath);
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File does not exist at $this->filePath.");
-        }
+        $this->assertExists("File does not exist at $this->filePath.");
         $this->recordFileState($this->filePath);
         if (!chmod($this->filePath, $permissions)) {
             throw new FileAccessException("Unable to set permissions for file: {$this->filePath}.");
@@ -482,7 +574,12 @@ class FileOperations
      * Set the visibility of the file.
      *
      * @param string $visibility The visibility to set (e.g., 'public' or 'private').
+     *
      * @return self This instance for method chaining.
+     *
+     * @throws UnsupportedStorageOperationException|\League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function setVisibility(string $visibility): self
     {
@@ -503,14 +600,17 @@ class FileOperations
      *
      * @param DateTimeInterface $expiresAt The expiration time for the URL.
      * @param array<string, mixed> $config Additional configuration for URL generation.
+     *
      * @return string The temporary URL.
+     *
      * @throws FileNotFoundException If the file does not exist.
+     * @throws \RuntimeException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \InvalidArgumentException
      */
     public function temporaryUrl(DateTimeInterface $expiresAt, array $config = []): string
     {
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File not found at $this->filePath.");
-        }
+        $this->assertExists("File not found at $this->filePath.");
 
         return FlysystemHelper::temporaryUrl($this->filePath, $expiresAt, $config);
     }
@@ -540,6 +640,8 @@ class FileOperations
 
     /**
      * Unlock the file.
+     *
+     * @throws UnsupportedStorageOperationException|FileAccessException
      */
     public function unlock(): self
     {
@@ -551,6 +653,11 @@ class FileOperations
 
     /**
      * Overwrite the file with new content.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws UnsupportedStorageOperationException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function update(string $content): self
     {
@@ -567,18 +674,21 @@ class FileOperations
      *
      * @param string $expectedChecksum The expected checksum.
      * @param string $algorithm The hash algorithm to use. Defaults to 'sha256'.
+     *
      * @return bool True if the checksum matches, false otherwise.
+     *
      * @throws FileAccessException If the algorithm is not supported.
      * @throws FileNotFoundException If the file does not exist.
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function verifyChecksum(string $expectedChecksum, string $algorithm = 'sha256'): bool
     {
         if (!in_array($algorithm, hash_algos(), true)) {
             throw new FileAccessException("Unsupported checksum algorithm: {$algorithm}");
         }
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File not found at $this->filePath.");
-        }
+        $this->assertExists("File not found at $this->filePath.");
 
         $fileHash = FlysystemHelper::checksum($this->filePath, $algorithm);
 
@@ -589,19 +699,27 @@ class FileOperations
      * Get the visibility of the file.
      *
      * @return string|null The visibility, or null if not available.
+     *
      * @throws FileNotFoundException If the file does not exist.
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function visibility(): ?string
     {
-        if (!$this->exists()) {
-            throw new FileNotFoundException("File not found at $this->filePath.");
-        }
+        $this->assertExists("File not found at $this->filePath.");
 
         return FlysystemHelper::visibility($this->filePath);
     }
 
     /**
      * Overwrite file content and verify checksum.
+     *
+     * @throws FileAccessException|FileNotFoundException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws UnsupportedStorageOperationException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function writeAndVerify(string $content, string $algorithm = 'sha256'): self
     {
@@ -623,7 +741,13 @@ class FileOperations
      *
      * @param mixed $stream The stream resource to write from.
      * @param array<string, mixed> $config Additional configuration for the write operation.
+     *
      * @return self This instance for method chaining.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws UnsupportedStorageOperationException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function writeStream(mixed $stream, array $config = []): self
     {
@@ -637,6 +761,8 @@ class FileOperations
 
     /**
      * Initialize the SplFileObject.
+     *
+     * @throws UnsupportedStorageOperationException
      */
     protected function initFile(string $mode = 'r'): self
     {
@@ -646,6 +772,10 @@ class FileOperations
         return $this;
     }
 
+    /**
+     * @throws FileAccessException
+     * @throws UnsupportedStorageOperationException
+     */
     private function applyOwnershipChange(string $action, int $value, callable $updater, string $label): self
     {
         $this->assertLocalOperation($label . ' changes');
@@ -660,6 +790,22 @@ class FileOperations
         return $this;
     }
 
+    /**
+     * @throws FileNotFoundException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
+    private function assertExists(string $message): void
+    {
+        if (!$this->exists()) {
+            throw new FileNotFoundException($message);
+        }
+    }
+
+    /**
+     * @throws UnsupportedStorageOperationException
+     */
     private function assertLocalOperation(string $operation): void
     {
         if (!FlysystemHelper::isLocalPath($this->filePath)) {
@@ -677,6 +823,9 @@ class FileOperations
         $this->policyEngine?->assertAllowed($operation, PathHelper::normalize($path), $context);
     }
 
+    /**
+     * @throws TransactionStateException
+     */
     private function assertTransactionActive(string $operation): void
     {
         if (!$this->transactionActive) {
@@ -734,6 +883,10 @@ class FileOperations
         ]);
     }
 
+    /**
+     * @throws FileAccessException
+     * @throws UnsupportedStorageOperationException|NativeExecutionException
+     */
     private function performCopy(string $destination): void
     {
         if ($this->executionStrategy === ExecutionStrategy::NATIVE) {
@@ -761,6 +914,9 @@ class FileOperations
         }
     }
 
+    /**
+     * @throws UnsupportedStorageOperationException|NativeExecutionException
+     */
     private function performRequiredNativeCopy(string $destination): void
     {
         if (!FlysystemHelper::isLocalPath($this->filePath) || !FlysystemHelper::isLocalPath($destination)) {
@@ -780,6 +936,9 @@ class FileOperations
         }
     }
 
+    /**
+     * @throws UnsupportedStorageOperationException
+     */
     private function recordFileState(string $path): void
     {
         if (!$this->transactionActive) {
@@ -793,6 +952,10 @@ class FileOperations
         $this->transactionJournal?->record($path);
     }
 
+    /**
+     * @throws FileAccessException
+     * @throws UnsupportedStorageOperationException
+     */
     private function requireFile(string $mode = 'r'): SplFileObject
     {
         if (!$this->file instanceof SplFileObject) {
@@ -806,7 +969,11 @@ class FileOperations
         return $this->file;
     }
 
-    /** @return list<string>|null */
+    /**
+     * @return list<string>|null
+     *
+     * @throws NativeExecutionException
+     */
     private function searchContentNatively(string $searchTerm, bool $throwOnFailure): ?array
     {
         $result = NativeOperationsAdapter::searchFile($this->filePath, $searchTerm);
@@ -826,7 +993,13 @@ class FileOperations
         return null;
     }
 
-    /** @return list<string> */
+    /**
+     * @return list<string>
+     *
+     * @throws \League\Flysystem\FilesystemException|FileAccessException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function searchContentWithPhp(string $searchTerm): array
     {
         $stream = FlysystemHelper::readStream($this->filePath);

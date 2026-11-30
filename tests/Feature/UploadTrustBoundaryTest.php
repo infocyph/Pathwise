@@ -10,6 +10,9 @@ use Infocyph\Pathwise\Utils\PathHelper;
 use League\Flysystem\Filesystem;
 use League\Flysystem\Local\LocalFilesystemAdapter;
 
+/**
+ * @throws RuntimeException
+ */
 function uploadTrustDirectory(string $prefix): string
 {
     $directory = PathHelper::join(sys_get_temp_dir(), $prefix . bin2hex(random_bytes(8)));

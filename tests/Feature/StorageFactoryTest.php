@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Infocyph\Pathwise\Storage\StorageContext;
 use Infocyph\Pathwise\Storage\StorageFactory;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
 use League\Flysystem\Filesystem;
@@ -62,13 +63,30 @@ test('it exposes official adapter metadata and package lookup', function (): voi
 
     expect($official)->toHaveKeys([
         'local', 'ftp', 'inmemory', 'read-only', 'path-prefixing', 'aws-s3', 'async-aws-s3',
-        'azure-blob-storage', 'google-cloud-storage', 'mongodb-gridfs', 'sftp-v2', 'sftp-v3',
+        'azure-blob-storage', 'google-cloud-storage', 'mongodb-gridfs', 'sftp',
         'webdav', 'ziparchive',
     ])
         ->and(StorageFactory::suggestedPackage('s3'))->toBe('league/flysystem-aws-s3-v3')
         ->and(StorageFactory::suggestedPackage('in-memory'))->toBe('league/flysystem-memory')
-        ->and(StorageFactory::suggestedPackage('zip'))->toBe('league/flysystem-ziparchive');
+        ->and(StorageFactory::suggestedPackage('zip'))->toBe('league/flysystem-ziparchive')
+        ->and(StorageFactory::suggestedPackage('sftp'))->toBe('phpseclib/phpseclib');
 });
+
+test('retired legacy SFTP names are rejected rather than silently redirected', function (string $driver): void {
+    expect(StorageFactory::isOfficialDriver($driver))->toBeFalse()
+        ->and(StorageFactory::suggestedPackage($driver))->toBeNull()
+        ->and(StorageFactory::officialDrivers())->not->toHaveKey('sftp-v2')
+        ->and(fn () => StorageFactory::createFilesystem(['driver' => $driver]))
+        ->toThrow(InvalidArgumentException::class, 'Legacy SFTP v2/v3 support was removed');
+
+    $context = new StorageContext(['remote' => ['driver' => $driver]], 'remote');
+    expect(fn () => $context->filesystem())->toThrow(InvalidArgumentException::class, 'Legacy SFTP v2/v3 support was removed')
+        ->and(fn () => new StorageContext(
+            ['remote' => ['driver' => $driver]],
+            'remote',
+            [$driver => static fn (): never => throw new LogicException('Retired factory must not execute.')],
+        ))->toThrow(InvalidArgumentException::class, 'Legacy SFTP v2/v3 support was removed');
+})->with(['sftp-v2', 'sftp2', ' SFTP2 ', 'sftp-v3', 'sftp3', ' SFTP3 ']);
 
 test('unsupported custom drivers direct callers to StorageContext', function (): void {
     expect(fn () => StorageFactory::createFilesystem(['driver' => 'tenant-driver']))

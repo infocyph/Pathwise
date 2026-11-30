@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
+use Infocyph\Pathwise\Utils\FlysystemHelper;
 use Infocyph\Pathwise\Utils\MetadataHelper;
+use League\Flysystem\Filesystem;
+use League\Flysystem\Local\LocalFilesystemAdapter;
 
 beforeEach(function () {
     $this->tempFilePath = sys_get_temp_dir().DIRECTORY_SEPARATOR.uniqid('test_file_', true).'.txt';
@@ -23,7 +26,11 @@ afterEach(function () {
     }
 
     if (is_dir($this->tempDirPath)) {
-        array_map('unlink', glob($this->tempDirPath.DIRECTORY_SEPARATOR.'*'));
+        $entries = glob($this->tempDirPath.DIRECTORY_SEPARATOR.'*');
+        if ($entries === false) {
+            throw new RuntimeException('Unable to list test fixture.');
+        }
+        array_map('unlink', $entries);
         rmdir($this->tempDirPath);
     }
 });
@@ -75,6 +82,9 @@ test('it retrieves file timestamps', function () {
 
 test('it retrieves human-readable file timestamps', function () {
     $timestamps = MetadataHelper::getHumanReadableTimestamps($this->tempFilePath);
+    if ($timestamps === null) {
+        throw new RuntimeException('Expected file timestamps.');
+    }
     expect($timestamps)->toHaveKeys(['created', 'modified', 'accessed']);
     expect($timestamps['created'])->toMatch('/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/');
 });
@@ -219,4 +229,28 @@ test('it retrieves all metadata for file', function () {
         'symlink_target',
         'is_broken_symlink',
     ]);
+});
+
+test('mounted MIME lookup checks existence once per request and preserves missing-file behavior', function (): void {
+    $adapter = new class ($this->tempDirPath) extends LocalFilesystemAdapter {
+        public int $existenceChecks = 0;
+
+        #[\Override]
+        public function fileExists(string $path): bool
+        {
+            $this->existenceChecks++;
+
+            return parent::fileExists($path);
+        }
+    };
+    FlysystemHelper::mount('metadata-mime-contract', new Filesystem($adapter));
+
+    try {
+        expect(MetadataHelper::getMimeType('metadata-mime-contract://file1.txt'))->toBe('text/plain')
+            ->and($adapter->existenceChecks)->toBe(1)
+            ->and(MetadataHelper::getMimeType('metadata-mime-contract://missing.txt'))->toBeNull()
+            ->and($adapter->existenceChecks)->toBe(2);
+    } finally {
+        FlysystemHelper::unmount('metadata-mime-contract');
+    }
 });

@@ -13,6 +13,10 @@ use InvalidArgumentException;
 
 final class RetentionManager
 {
+    /**
+     * @throws InvalidArgumentException|\League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     */
     public static function apply(
         string $directory,
         ?int $keepLast = null,
@@ -24,6 +28,9 @@ final class RetentionManager
 
     /**
      * Return the exact retention decision without deleting files.
+     *
+     * @throws InvalidArgumentException|\League\Flysystem\FilesystemException
+     * @throws \RuntimeException
      */
     public static function preview(
         string $directory,
@@ -34,7 +41,13 @@ final class RetentionManager
         return self::evaluate($directory, $keepLast, $maxAgeDays, $sortBy, false);
     }
 
-    /** @return array<int, array{path: string, mtime: int, ctime: int|null}> */
+    /**
+     * @return array<int, array{path: string, mtime: int, ctime: int|null}>
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws InvalidArgumentException
+     */
     private static function collectFiles(string $directory): array
     {
         if (PathHelper::hasScheme($directory) || (FlysystemHelper::hasDefaultFilesystem() && !PathHelper::isAbsolute($directory))) {
@@ -59,7 +72,13 @@ final class RetentionManager
         return $files;
     }
 
-    /** @return array<int, array{path: string, mtime: int, ctime: int|null}> */
+    /**
+     * @return array<int, array{path: string, mtime: int, ctime: int|null}>
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws InvalidArgumentException
+     */
     private static function collectFilesViaFlysystem(string $directory): array
     {
         $files = [];
@@ -75,7 +94,13 @@ final class RetentionManager
         return $files;
     }
 
-    /** @param list<string> $paths */
+    /**
+     * @param list<string> $paths
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws InvalidArgumentException
+     */
     private static function deletePaths(array $paths): void
     {
         foreach ($paths as $path) {
@@ -85,6 +110,10 @@ final class RetentionManager
         }
     }
 
+    /**
+     * @throws InvalidArgumentException|\League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     */
     private static function evaluate(
         string $directory,
         ?int $keepLast,
@@ -177,6 +206,9 @@ final class RetentionManager
         return $files;
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     private static function validateOptions(?int $keepLast, ?int $maxAgeDays, string $sortBy): void
     {
         if ($keepLast !== null && $keepLast < 0) {

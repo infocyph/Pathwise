@@ -10,6 +10,7 @@ use Infocyph\Pathwise\StreamHandler\MalwareScanRequest;
 use Infocyph\Pathwise\StreamHandler\MalwareScanVerdict;
 use Infocyph\Pathwise\StreamHandler\UploadProcessor;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
+use League\Flysystem\Config;
 use League\Flysystem\Filesystem;
 use League\Flysystem\Local\LocalFilesystemAdapter;
 
@@ -26,6 +27,10 @@ afterEach(function () {
             RecursiveIteratorIterator::CHILD_FIRST,
         );
         foreach ($iterator as $item) {
+            if (!$item instanceof SplFileInfo) {
+                throw new RuntimeException('Unexpected filesystem iterator entry.');
+            }
+
             $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
         }
         rmdir($this->uploadDir);
@@ -142,6 +147,7 @@ test('it supports chunked upload and finalize flow', function () {
 test('it exposes malware scanner state in info', function () {
     $this->uploadProcessor->setDirectorySettings($this->uploadDir);
     $this->uploadProcessor->setMalwareScanner(new class implements MalwareScannerInterface {
+        #[\Override]
         public function scan(MalwareScanRequest $request): MalwareScanVerdict
         {
             unset($request);
@@ -169,6 +175,7 @@ test('it blocks finalize when malware scan rejects the upload', function () {
     ], $uploadId, 0, 1, 'merged.txt');
 
     $this->uploadProcessor->setMalwareScanner(new class implements MalwareScannerInterface {
+        #[\Override]
         public function scan(MalwareScanRequest $request): MalwareScanVerdict
         {
             unset($request);
@@ -303,13 +310,15 @@ test('it rejects unsafe upload ids in chunk flow', function () {
     file_put_contents($tempChunkPath, 'ok');
 
     try {
-        expect(fn() => $this->uploadProcessor->processChunkUpload([
-            'error' => UPLOAD_ERR_OK,
-            'size' => filesize($tempChunkPath),
-            'tmp_name' => $tempChunkPath,
-            'name' => 'unsafe_id.part',
-        ], '../unsafe', 0, 1, 'merged.txt'))
-            ->toThrow(UploadException::class, 'Invalid upload session id');
+        foreach (['../unsafe', "session\n", "session\r\n"] as $uploadId) {
+            expect(fn () => $this->uploadProcessor->processChunkUpload([
+                'error' => UPLOAD_ERR_OK,
+                'size' => filesize($tempChunkPath),
+                'tmp_name' => $tempChunkPath,
+                'name' => 'unsafe_id.part',
+            ], $uploadId, 0, 1, 'merged.txt'))
+                ->toThrow(UploadException::class, 'Invalid upload session id');
+        }
     } finally {
         if (file_exists($tempChunkPath)) {
             unlink($tempChunkPath);
@@ -349,10 +358,38 @@ test('it processes upload to a mounted filesystem path', function () {
     }
 });
 
-test('it finalizes chunk upload on a mounted filesystem path', function () {
+test('it finalizes chunk upload on a mounted filesystem path', function (bool $closeAssemblyStream): void {
     $mountRoot = sys_get_temp_dir() . DIRECTORY_SEPARATOR . uniqid('chunk_mount_', true);
     mkdir($mountRoot, 0755, true);
-    FlysystemHelper::mount('mnt', new Filesystem(new LocalFilesystemAdapter($mountRoot)));
+    $adapter = new class($mountRoot, $closeAssemblyStream) extends LocalFilesystemAdapter {
+        public mixed $assemblyStream = null;
+
+        public function __construct(string $root, private readonly bool $closeAssemblyStream)
+        {
+            parent::__construct($root);
+        }
+
+        /** @param resource $contents */
+        #[\Override]
+        public function writeStream(string $path, $contents, Config $config): void
+        {
+            if (!str_starts_with(basename($path), '.assembled_')) {
+                parent::writeStream($path, $contents, $config);
+
+                return;
+            }
+
+            $this->assemblyStream = $contents;
+            try {
+                parent::writeStream($path, $contents, $config);
+            } finally {
+                if ($this->closeAssemblyStream) {
+                    fclose($contents);
+                }
+            }
+        }
+    };
+    FlysystemHelper::mount('mnt', new Filesystem($adapter));
 
     $this->uploadProcessor->setDirectorySettings('mnt://uploads', false, 'mnt://tmp');
     $this->uploadProcessor->setValidationSettings(['text/plain'], 1024 * 1024);
@@ -380,7 +417,9 @@ test('it finalizes chunk upload on a mounted filesystem path', function () {
 
         expect($destination)->toStartWith('mnt://uploads/')
             ->and(FlysystemHelper::fileExists($destination))->toBeTrue()
-            ->and(FlysystemHelper::read($destination))->toBe('alpha beta gamma');
+            ->and(FlysystemHelper::read($destination))->toBe('alpha beta gamma')
+            ->and($adapter->assemblyStream)->not->toBeNull()
+            ->and(is_resource($adapter->assemblyStream))->toBeFalse();
     } finally {
         foreach ($tempParts as $part) {
             if (file_exists($part)) {
@@ -391,7 +430,7 @@ test('it finalizes chunk upload on a mounted filesystem path', function () {
         FlysystemHelper::unmount('mnt');
         FlysystemHelper::deleteDirectory($mountRoot);
     }
-});
+})->with([true, false]);
 
 test('it processes upload with default filesystem using relative paths', function () {
     $defaultRoot = sys_get_temp_dir() . DIRECTORY_SEPARATOR . uniqid('upload_default_', true);
@@ -428,6 +467,9 @@ test('it processes upload with default filesystem using relative paths', functio
 test('HTTP upload API rejects an ordinary local temporary file', function () {
     $this->uploadProcessor->setDirectorySettings($this->uploadDir);
     $tmpFile = tempnam(sys_get_temp_dir(), 'pathwise_not_http_');
+    if ($tmpFile === false) {
+        throw new RuntimeException('Unable to allocate the upload fixture.');
+    }
     file_put_contents($tmpFile, 'ordinary-file');
 
     try {
@@ -514,3 +556,232 @@ test('chunk sessions enforce the cumulative upload limit before persisting repla
 
     expect(file_get_contents($destination))->toBe('abdef');
 });
+
+test('zero and upload chunk session IDs retain distinct manifests and payloads', function (): void {
+    $this->uploadProcessor->setDirectorySettings($this->uploadDir, false, $this->uploadDir);
+    $source = static fn (string $content): \Infocyph\Pathwise\StreamHandler\UploadSource
+        => \Infocyph\Pathwise\StreamHandler\UploadSource::fromMover(
+            static function (string $target) use ($content): void {
+                file_put_contents($target, $content);
+            },
+            clientFilename: 'chunk.part',
+        );
+
+    $zero = $this->uploadProcessor->processChunkUploadSource($source('zero'), '0', 0, 1, 'zero.txt');
+    $other = $this->uploadProcessor->processChunkUploadSource($source('other'), 'upload', 0, 1, 'other.txt');
+
+    expect($zero->complete)->toBeTrue()->and($other->complete)->toBeTrue();
+
+    $zeroPath = $this->uploadProcessor->finalizeChunkUpload('0');
+    $otherPath = $this->uploadProcessor->finalizeChunkUpload('upload');
+
+    expect(file_get_contents($zeroPath))->toBe('zero')
+        ->and(file_get_contents($otherPath))->toBe('other');
+});
+
+test('remote hash collision compares actual bytes rather than adapter checksums', function (): void {
+    $adapter = new class($this->uploadDir . DIRECTORY_SEPARATOR . 'remote') extends LocalFilesystemAdapter {
+        #[\Override]
+        public function checksum(string $path, Config $config): string
+        {
+            unset($path, $config);
+
+            return hash('sha256', 'payload');
+        }
+    };
+    $filesystem = new Filesystem($adapter);
+    FlysystemHelper::mount('hashproof', $filesystem);
+    $this->uploadProcessor->setDirectorySettings('hashproof://uploads', false, $this->uploadDir);
+    $this->uploadProcessor->setValidationSettings(['text/plain'], 1024);
+    $this->uploadProcessor->setNamingStrategy('hash');
+    $destination = 'uploads/upload_' . hash('sha256', 'payload') . '.txt';
+    $filesystem->write($destination, 'foreign');
+    $source = $this->uploadDir . DIRECTORY_SEPARATOR . 'source.txt';
+    file_put_contents($source, 'payload');
+
+    expect(fn () => $this->uploadProcessor->ingestFile([
+        'error' => UPLOAD_ERR_OK,
+        'size' => filesize($source),
+        'tmp_name' => $source,
+        'name' => 'source.txt',
+    ]))->toThrow(UploadException::class, 'file-name collision')
+        ->and($filesystem->read($destination))->toBe('foreign')
+        ->and(file_get_contents($source))->toBe('payload');
+});
+
+test('remote upload failure preserves source and never deletes an unowned stage', function (string $fault): void {
+    $failure = new RuntimeException('Injected primary publication failure.');
+    $adapter = new class($this->uploadDir . DIRECTORY_SEPARATOR . 'remote', $fault, $failure) extends LocalFilesystemAdapter {
+        public int $stageDeletes = 0;
+
+        public bool $writeAttempted = false;
+
+        public function __construct(string $root, private readonly string $fault, private readonly RuntimeException $failure)
+        {
+            parent::__construct($root);
+        }
+
+        /**
+         * @throws RuntimeException
+         * @throws \League\Flysystem\FilesystemException
+         */
+        #[\Override]
+        public function fileExists(string $path): bool
+        {
+            if (str_contains($path, '.pathwise-upload-')) {
+                if ($this->fault === 'collision') {
+                    return true;
+                }
+                if ($this->fault === 'cleanup' && $this->writeAttempted) {
+                    throw new RuntimeException('Injected cleanup failure.');
+                }
+            }
+
+            return parent::fileExists($path);
+        }
+
+        /**
+         * @param resource $contents
+         *
+         * @throws RuntimeException
+         * @throws \League\Flysystem\FilesystemException
+         */
+        #[\Override]
+        public function writeStream(string $path, $contents, Config $config): void
+        {
+            if (str_contains($path, '.pathwise-upload-')) {
+                $this->writeAttempted = true;
+                if ($this->fault === 'cleanup') {
+                    throw $this->failure;
+                }
+                if ($this->fault === 'corrupt') {
+                    parent::write($path, str_repeat('x', strlen('publication payload')), $config);
+
+                    return;
+                }
+            }
+            parent::writeStream($path, $contents, $config);
+        }
+
+        /**
+         * @throws RuntimeException
+         * @throws \League\Flysystem\FilesystemException
+         */
+        #[\Override]
+        public function move(string $source, string $destination, Config $config): void
+        {
+            parent::move($source, $destination, $config);
+            if ($this->fault === 'move-after') {
+                throw $this->failure;
+            }
+        }
+
+        #[\Override]
+        public function delete(string $path): void
+        {
+            if (str_contains($path, '.pathwise-upload-')) {
+                $this->stageDeletes++;
+            }
+            parent::delete($path);
+        }
+    };
+    $filesystem = new Filesystem($adapter);
+    FlysystemHelper::mount('publication', $filesystem);
+    $this->uploadProcessor->setDirectorySettings('publication://uploads', false, $this->uploadDir);
+    $this->uploadProcessor->setValidationSettings(['text/plain'], 1024);
+    $this->uploadProcessor->setNamingStrategy('hash');
+    $source = $this->uploadDir . DIRECTORY_SEPARATOR . 'source.txt';
+    file_put_contents($source, 'publication payload');
+
+    $caught = null;
+    try {
+        $this->uploadProcessor->ingestFile([
+            'error' => UPLOAD_ERR_OK,
+            'size' => filesize($source),
+            'tmp_name' => $source,
+            'name' => 'source.txt',
+        ]);
+    } catch (UploadException $exception) {
+        $caught = $exception;
+    }
+
+    $message = match ($fault) {
+        'collision' => 'already exists',
+        'cleanup' => 'staging outcome is uncertain',
+        'corrupt' => 'Upload changed during controlled publication',
+        default => 'outcome is uncertain',
+    };
+    expect($caught?->getMessage())->toContain($message)
+        ->and($caught?->getPrevious())->toBe(in_array($fault, ['collision', 'corrupt'], true) ? null : $failure)
+        ->and(file_get_contents($source))->toBe('publication payload')
+        ->and($adapter->stageDeletes)->toBe($fault === 'corrupt' ? 1 : 0);
+    $destination = 'uploads/upload_' . hash('sha256', 'publication payload') . '.txt';
+    expect($filesystem->fileExists($destination))->toBe($fault === 'move-after');
+    if ($fault === 'move-after') {
+        expect($filesystem->read($destination))->toBe('publication payload');
+    }
+})->with(['collision', 'cleanup', 'move-after', 'corrupt']);
+
+test('remote image inspection rejects incomplete or oversized streams and cleans staging', function (bool $oversized): void {
+    $adapter = new class($this->uploadDir . DIRECTORY_SEPARATOR . 'remote', $oversized) extends LocalFilesystemAdapter {
+        public mixed $inspectionStream = null;
+
+        public function __construct(string $root, private readonly bool $oversized)
+        {
+            parent::__construct($root);
+        }
+
+        /**
+         * @return resource
+         *
+         * @throws RuntimeException
+         * @throws \League\Flysystem\FilesystemException
+         */
+        #[\Override]
+        public function readStream(string $path)
+        {
+            $input = parent::readStream($path);
+            if (!str_starts_with(basename($path), '.assembled_')) {
+                return $input;
+            }
+
+            try {
+                $contents = stream_get_contents($input);
+            } finally {
+                fclose($input);
+            }
+            if (!is_string($contents)) {
+                throw new RuntimeException('Unable to read test image.');
+            }
+            $stream = fopen('php://temp', 'w+b');
+            if (!is_resource($stream)) {
+                throw new RuntimeException('Unable to open test stream.');
+            }
+            fwrite($stream, $this->oversized ? $contents . 'extra' : substr($contents, 0, 32));
+            rewind($stream);
+            $this->inspectionStream = $stream;
+
+            return $stream;
+        }
+    };
+    FlysystemHelper::mount('image-test', new Filesystem($adapter));
+    $this->uploadProcessor->setDirectorySettings('image-test://uploads', false, 'image-test://tmp');
+    $this->uploadProcessor->setValidationSettings(['image/png'], 1024);
+    $source = $this->uploadDir . DIRECTORY_SEPARATOR . 'image.part';
+    $image = pack('H*', '89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c020000000b4944415478da63fcff1f0003030200ef9afb5b0000000049454e44ae426082');
+    file_put_contents($source, $image);
+    $this->uploadProcessor->processChunkUpload([
+        'error' => UPLOAD_ERR_OK,
+        'size' => filesize($source),
+        'tmp_name' => $source,
+        'name' => 'image.part',
+    ], 'image_session', 0, 1, 'image.png');
+
+    $temporaryPattern = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'pathwise_img_*';
+    $before = glob($temporaryPattern);
+    expect(fn () => $this->uploadProcessor->finalizeChunkUpload('image_session'))
+        ->toThrow(UploadException::class, 'Unable to inspect image dimensions')
+        ->and(glob($temporaryPattern))->toBe($before)
+        ->and(is_resource($adapter->inspectionStream))->toBeFalse()
+        ->and(FlysystemHelper::fileExists('image-test://tmp/pathwise_chunks/image_session/chunk_000000.part'))->toBeTrue();
+})->with([false, true]);

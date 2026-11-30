@@ -16,20 +16,25 @@ use PhpBench\Attributes as Bench;
  *
  * Run with:
  * vendor/bin/phpbench run benchmarks/stress/ReleaseStress.php --bootstrap=vendor/autoload.php
+ * @api
  */
 #[Bench\Iterations(1)]
 #[Bench\Revs(1)]
-#[Bench\BeforeMethods(['setUp'])]
 #[Bench\AfterMethods(['tearDown'])]
 final class ReleaseStress
 {
     private string $baseDirectory;
 
-    public function setUp(): void
+    public function __construct()
     {
         $this->baseDirectory = PathHelper::join(sys_get_temp_dir(), 'pathwise_release_stress_' . uniqid('', true));
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     public function tearDown(): void
     {
         if (FlysystemHelper::directoryExists($this->baseDirectory)) {
@@ -37,6 +42,11 @@ final class ReleaseStress
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \Infocyph\Pathwise\Exceptions\FileSizeExceededException
+     * @throws \LogicException|\Throwable
+     */
     public function benchChunkAssembly1000ReverseArrival(): void
     {
         $uploadDirectory = PathHelper::join($this->baseDirectory, 'uploads');
@@ -56,16 +66,25 @@ final class ReleaseStress
         $uploader->finalizeChunkUpload('stress_1000');
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\QueueException|\InvalidArgumentException|\JsonException
+     */
     public function benchQueue1000(): void
     {
         $this->runQueueWorkload(1_000);
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\QueueException|\InvalidArgumentException|\JsonException
+     */
     public function benchQueue10000(): void
     {
         $this->runQueueWorkload(10_000);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\Throwable
+     */
     public function benchTransactionHundredUpdates(): void
     {
         $path = PathHelper::join($this->baseDirectory, 'transaction-100.bin');
@@ -77,6 +96,9 @@ final class ReleaseStress
         });
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\QueueException|\InvalidArgumentException|\JsonException
+     */
     private function runQueueWorkload(int $jobs): void
     {
         $queue = new FileJobQueue(PathHelper::join($this->baseDirectory, "queue-{$jobs}.json"), maxJobs: $jobs);

@@ -18,7 +18,9 @@ Construct the manager with two existing local directories:
 
 Relative link and target paths are resolved beneath their respective roots.
 Absolute local paths are accepted only when they remain within the configured
-boundary. Stream-wrapper/scheme paths are rejected because native symbolic links
+boundary. An explicitly configured absolute root alias is accepted only while
+it resolves to the original canonical root. Unrelated aliases and retargeted
+roots are rejected; parent and target containment are still checked. Stream-wrapper/scheme paths are rejected because native symbolic links
 are local-filesystem operations.
 
 The manager rejects:

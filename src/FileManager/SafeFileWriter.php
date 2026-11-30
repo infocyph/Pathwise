@@ -8,17 +8,15 @@ use Countable;
 use DateTime;
 use DateTimeInterface;
 use Infocyph\Pathwise\Exceptions\FileAccessException;
-use Infocyph\Pathwise\Exceptions\MissingExtensionException;
 use Infocyph\Pathwise\FileManager\Concerns\SafeFileWriterWriteConcern;
 use Infocyph\Pathwise\Integration\Runwire\RunwireScopedConcern;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
 use Infocyph\Pathwise\Utils\PathHelper;
 use Infocyph\Pathwise\Utils\StreamTransferHelper;
 use JsonSerializable;
-use SimpleXMLElement;
-use SplFileObject;
 use Stringable;
 
+/** @api */
 class SafeFileWriter implements Countable, Stringable, JsonSerializable
 {
     use RunwireScopedConcern;
@@ -30,11 +28,14 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
 
     private bool $cleanupLocalWorkingPath = false;
 
-    private ?SplFileObject $file = null;
+    /** @var resource|null */
+    private $file;
 
     private ?int $heldLockType = null;
 
     private ?string $localWorkingPath = null;
+
+    private ?FileAccessException $publicationFailure = null;
 
     private int $writeCount = 0;
 
@@ -49,7 +50,10 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * @param string $filename The name of the file to write to.
      * @param bool $append Whether to append to the existing file or truncate it.
      */
-    public function __construct(private readonly string $filename, private readonly bool $append = false) {}
+    public function __construct(
+        private readonly string $filename,
+        private readonly bool $append = false,
+    ) {}
 
     /**
      * Closes the file and releases any system resources associated with it.
@@ -64,10 +68,14 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         } catch (\Throwable) {
             // Never throw from destructors.
         } finally {
-            if (is_string($this->atomicTempFilePath) && is_file($this->atomicTempFilePath)) {
+            if (is_resource($this->file)) {
+                fclose($this->file);
+                $this->file = null;
+            }
+            if ($this->atomicTempFilePath !== null) {
                 $this->unlinkPathSilently($this->atomicTempFilePath);
             }
-            if ($this->cleanupLocalWorkingPath && is_string($this->localWorkingPath) && is_file($this->localWorkingPath)) {
+            if ($this->cleanupLocalWorkingPath && $this->localWorkingPath !== null) {
                 $this->unlinkPathSilently($this->localWorkingPath);
             }
         }
@@ -80,7 +88,12 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * and the total number of write operations performed.
      *
      * @return string A descriptive string of the SafeFileWriter object.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
+    #[\Override]
     public function __toString(): string
     {
         return sprintf(
@@ -100,14 +113,28 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      */
     public function close(): void
     {
+        if ($this->publicationFailure !== null) {
+            throw $this->publicationFailure;
+        }
         if ($this->file === null) {
             return;
         }
 
         $this->unlock();
+        $file = $this->requireFileHandle();
         $this->file = null;
-        $this->finalizeAtomicWrite();
-        $this->syncWorkingCopyBack();
+
+        try {
+            if (!fclose($file)) {
+                throw new FileAccessException("Unable to close file: {$this->filename}");
+            }
+            $this->finalizeAtomicWrite();
+            $this->syncWorkingCopyBack();
+        } catch (FileAccessException $failure) {
+            $this->publicationFailure = $failure;
+
+            throw $failure;
+        }
         $this->writeInitialized = false;
     }
 
@@ -116,6 +143,7 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      *
      * @return int The total number of write operations performed.
      */
+    #[\Override]
     public function count(): int
     {
         return $this->writeCount;
@@ -150,17 +178,25 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      *
      * This method forces any buffered output to be written to the underlying
      * file resource, ensuring that all data is physically stored on the disk.
+     *
+     * @throws FileAccessException
      */
     public function flush(): void
     {
         $this->initiate($this->append ? 'a' : 'w');
-        $this->file?->fflush();
+        if (!fflush($this->requireFileHandle())) {
+            throw new FileAccessException("Unable to flush file: {$this->filename}");
+        }
     }
 
     /**
      * Gets the creation date of the file.
      *
      * @return DateTime The creation date of the file.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function getCreationDate(): ?DateTime
     {
@@ -174,6 +210,10 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * Gets the last modification date of the file.
      *
      * @return DateTime The last modification date of the file.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function getModificationDate(): ?DateTime
     {
@@ -187,6 +227,10 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * Gets the size of the file in bytes.
      *
      * @return int The size of the file in bytes.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function getSize(): int
     {
@@ -216,7 +260,12 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * - `creationDate`: The creation date in ISO 8601 format.
      *
      * @return array<string, mixed> The associative array to be JSON serialized.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
+    #[\Override]
     public function jsonSerialize(): array
     {
         return [
@@ -236,7 +285,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * @param bool $waitForLock Whether to wait for the lock by retrying.
      * @param int $retries Number of retries to attempt if $waitForLock is true.
      * @param int $delay Delay between retries in milliseconds (used only if $waitForLock is true).
+     *
      * @throws FileAccessException If lock could not be acquired.
+     * @throws \LogicException|\Throwable
      */
     public function lock(int $lockType = LOCK_EX, bool $waitForLock = false, int $retries = 5, int $delay = 200): void
     {
@@ -262,12 +313,20 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * Truncates the file to the specified size.
      *
      * If the size is not specified, the file is truncated to 0 bytes.
+     *
      * @param int $size The size to truncate to. Defaults to 0.
+     *
+     * @throws \ValueError|FileAccessException
      */
     public function truncate(int $size = 0): void
     {
+        if ($size < 0) {
+            throw new \ValueError('File size must be non-negative.');
+        }
         $this->initiate($this->append ? 'a' : 'w');
-        $this->file?->ftruncate($size);
+        if (!ftruncate($this->requireFileHandle(), $size)) {
+            throw new FileAccessException("Unable to truncate file: {$this->filename}");
+        }
         $this->writeInitialized = true;
     }
 
@@ -278,7 +337,7 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      */
     public function unlock(): void
     {
-        if ($this->heldLockType !== null && $this->file && !$this->file->flock(LOCK_UN)) {
+        if ($this->heldLockType !== null && is_resource($this->file) && !flock($this->file, LOCK_UN)) {
             throw new FileAccessException("Failed to release lock on file {$this->filename}.");
         }
         $this->heldLockType = null;
@@ -289,8 +348,13 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      *
      * @param string $expectedChecksum The expected checksum.
      * @param string $algorithm The hash algorithm to use. Defaults to 'sha256'.
+     *
      * @return bool True if the checksum matches, false otherwise.
+     *
      * @throws FileAccessException If the algorithm is not supported.
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function verifyChecksum(string $expectedChecksum, string $algorithm = 'sha256'): bool
     {
@@ -311,108 +375,18 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
     }
 
     /**
-     * Write content and verify checksum against the persisted file.
+     * @param resource $file
      *
      * @throws FileAccessException
+     * @throws \LogicException|\Throwable|\InvalidArgumentException
      */
-    public function writeAndVerify(string $content, string $algorithm = 'sha256'): self
-    {
-        if (!in_array($algorithm, hash_algos(), true)) {
-            throw new FileAccessException("Unsupported checksum algorithm: {$algorithm}");
-        }
-
-        $this->initiate('w');
-        $this->truncate(0);
-        $this->writeBinary($content);
-        $this->flush();
-
-        if ($this->atomicWriteEnabled) {
-            $this->close();
-        } elseif ($this->isRemoteTarget()) {
-            $this->syncWorkingCopyBack();
-        }
-
-        $fileHash = $this->isRemoteTarget()
-            ? FlysystemHelper::checksum($this->filename, $algorithm)
-            : hash_file($algorithm, $this->filename);
-        if (!is_string($fileHash) || !hash_equals(hash($algorithm, $content), $fileHash)) {
-            throw new FileAccessException("Checksum verification failed for {$this->filename}.");
-        }
-
-        return $this;
-    }
-
-    public function writeBinary(string $data): int
-    {
-        return $this->performWrite('binary', fn(): int|false => $this->writeBinaryData($data));
-    }
-
-    public function writeCharacters(string $characters): int
-    {
-        return $this->performWrite('characters', fn(): int|false => $this->writeCharacterData($characters));
-    }
-
-    /** @param list<string|int|float|bool|null> $row */
-    public function writeCsv(array $row, string $separator = ',', string $enclosure = '"', string $escape = '\\'): int
-    {
-        return $this->performWrite('csv', fn(): int|false => $this->writeCsvRow($row, $separator, $enclosure, $escape));
-    }
-
-    /**
-     * @param list<string|int|float|bool|null> $data
-     * @param list<int> $widths
-     */
-    public function writeFixedWidth(array $data, array $widths): int
-    {
-        if ($widths === [] || array_any($widths, static fn(int $width): bool => $width < 1)) {
-            throw new FileAccessException('Fixed-width definitions must be positive integers.');
-        }
-
-        return $this->performWrite('fixed-width', fn(): int|false => $this->writeFixedWidthData($data, $widths));
-    }
-
-    public function writeJson(mixed $data, bool $prettyPrint = false): int
-    {
-        return $this->performWrite('json', fn(): int|false => $this->writeJsonLineData($data, $prettyPrint));
-    }
-
-    /** @param array<int|string, mixed> $data */
-    public function writeJsonArray(array $data, bool $prettyPrint = false): int
-    {
-        return $this->performWrite('json-array', fn(): int|false => $this->writeJsonArrayData($data, $prettyPrint));
-    }
-
-    public function writeLine(string $content): int
-    {
-        return $this->performWrite('line', fn(): int|false => $this->writeLineData($content));
-    }
-
-    public function writeMatchingLine(string $content, string $pattern): int
-    {
-        return $this->performWrite('matching-line', fn(): int|false => $this->writeMatchingLineData($content, $pattern));
-    }
-
-    public function writeSerialized(mixed $data): int
-    {
-        return $this->performWrite('serialized', fn(): int|false => $this->writeSerializedData($data));
-    }
-
-    public function writeXml(SimpleXMLElement $element): int
-    {
-        if (!extension_loaded('simplexml')) {
-            throw new MissingExtensionException('XML writing requires ext-simplexml.');
-        }
-
-        return $this->performWrite('xml', fn(): int|false => $this->writeXmlData($element));
-    }
-
-    private function acquireLock(SplFileObject $file, int $lockType, int $attempts, int $delay): void
+    private function acquireLock($file, int $lockType, int $attempts, int $delay): void
     {
         $nonBlockingMode = $lockType === LOCK_EX ? LOCK_EX | LOCK_NB : LOCK_SH | LOCK_NB;
 
         for ($attempt = 0; $attempt < $attempts; $attempt++) {
             $this->checkpointRunwire();
-            if ($file->flock($nonBlockingMode)) {
+            if (flock($file, $nonBlockingMode)) {
                 $this->heldLockType = $lockType;
                 $this->initializeLockedWrite($file, $lockType);
 
@@ -426,6 +400,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         throw new FileAccessException("Failed to acquire lock on file {$this->filename} after {$attempts} attempts.");
     }
 
+    /**
+     * @throws FileAccessException
+     */
     private function createLocalTempFile(string $prefix, string $directory): string
     {
         $tempFile = tempnam($directory, $prefix);
@@ -436,6 +413,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         return PathHelper::normalize($tempFile);
     }
 
+    /**
+     * @throws FileAccessException
+     */
     private function finalizeAtomicWrite(): void
     {
         if (!$this->atomicWriteEnabled || $this->atomicTempFilePath === null) {
@@ -448,9 +428,10 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
             return;
         }
 
+        $temporary = $this->atomicTempFilePath;
         $operation = $this->writeInitialized
-            ? fn(): bool => rename($this->atomicTempFilePath, $this->filename)
-            : fn(): bool => unlink($this->atomicTempFilePath);
+            ? fn(): bool => rename($temporary, $this->filename)
+            : static fn(): bool => unlink($temporary);
         if (!$this->runSilently($operation)) {
             throw new FileAccessException("Failed to atomically replace {$this->filename}");
         }
@@ -471,12 +452,17 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         return $this->filename;
     }
 
-    private function initializeLockedWrite(SplFileObject $file, int $lockType): void
+    /**
+     * @param resource $file
+     *
+     * @throws FileAccessException
+     */
+    private function initializeLockedWrite($file, int $lockType): void
     {
         if ($this->writeInitialized || $lockType !== LOCK_EX) {
             return;
         }
-        if (!$file->ftruncate(0) || $file->fseek(0) !== 0) {
+        if (!ftruncate($file, 0) || fseek($file, 0) !== 0) {
             $this->unlock();
 
             throw new FileAccessException("Unable to initialize locked file {$this->filename}.");
@@ -484,6 +470,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         $this->writeInitialized = true;
     }
 
+    /**
+     * @throws FileAccessException
+     */
     private function initializeRemoteWorkingPath(): void
     {
         $this->localWorkingPath = $this->createLocalTempFile('pathwise_writer_', sys_get_temp_dir());
@@ -502,14 +491,23 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      */
     private function initiate(string $mode = 'w'): void
     {
-        if (!$this->file) {
-            $targetFile = $this->resolveTargetFilePath();
-            if (!$this->isRemoteTarget() && !is_writable(dirname($targetFile)) && !file_exists($targetFile)) {
-                throw new FileAccessException('Cannot write to directory: ' . dirname($targetFile));
-            }
-            $this->file = new SplFileObject($targetFile, $mode);
-            $this->writeInitialized = in_array($mode, ['w', 'a'], true);
+        if ($this->publicationFailure !== null) {
+            throw $this->publicationFailure;
         }
+        if ($this->file !== null) {
+            return;
+        }
+
+        $targetFile = $this->resolveTargetFilePath();
+        if (!$this->isRemoteTarget() && !is_writable(dirname($targetFile)) && !file_exists($targetFile)) {
+            throw new FileAccessException('Cannot write to directory: ' . dirname($targetFile));
+        }
+        $file = fopen($targetFile, $mode);
+        if ($file === false) {
+            throw new FileAccessException("Cannot open file: {$this->filename}");
+        }
+        $this->file = $file;
+        $this->writeInitialized = in_array($mode, ['w', 'a'], true);
     }
 
     private function isRemoteTarget(): bool
@@ -517,20 +515,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         return PathHelper::hasScheme($this->filename) || (FlysystemHelper::hasDefaultFilesystem() && !PathHelper::isAbsolute($this->filename));
     }
 
-    /** @param callable(): (int|false) $write */
-    private function performWrite(string $type, callable $write): int
-    {
-        $this->initiate($this->append ? 'a' : 'w');
-        $written = $write();
-        if ($written === false) {
-            throw new FileAccessException("Unable to perform {$type} write for {$this->filename}.");
-        }
-        $this->writeInitialized = true;
-        $this->trackWriteType($type);
-
-        return $written;
-    }
-
+    /**
+     * @throws FileAccessException
+     */
     private function preloadRemoteAppendSourceIfNeeded(): void
     {
         if (!$this->append || !FlysystemHelper::fileExists($this->filename) || !is_string($this->localWorkingPath)) {
@@ -539,13 +526,17 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
 
         try {
             FlysystemHelper::copy($this->filename, $this->localWorkingPath);
-        } catch (\Throwable) {
-            throw new FileAccessException("Cannot write to file: {$this->filename}");
+        } catch (\Throwable $cause) {
+            throw new FileAccessException("Cannot write to file: {$this->filename}", 0, $cause);
         }
     }
 
     /**
      * @param callable(string): int $localDateResolver
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private function resolveFileDate(callable $localDateResolver, bool $useAdapterLastModified): ?DateTime
     {
@@ -563,6 +554,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         return null;
     }
 
+    /**
+     * @throws FileAccessException
+     */
     private function resolveNonAtomicTargetFilePath(): string
     {
         if (!$this->isRemoteTarget()) {
@@ -576,6 +570,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         return (string) $this->localWorkingPath;
     }
 
+    /**
+     * @throws FileAccessException
+     */
     private function resolveTargetFilePath(): string
     {
         if (!$this->atomicWriteEnabled) {
@@ -596,22 +593,23 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         }
     }
 
+    /**
+     * @throws FileAccessException
+     */
     private function syncWorkingCopyBack(): void
     {
-        try {
-            StreamTransferHelper::syncLocalFileToPathOrThrow(
-                $this->writeInitialized,
-                $this->localWorkingPath,
-                $this->filename,
-                fn(): \Throwable => new FileAccessException("Cannot write to file: {$this->filename}"),
-            );
-        } finally {
-            if ($this->cleanupLocalWorkingPath && is_string($this->localWorkingPath)) {
-                $this->unlinkPathSilently($this->localWorkingPath);
+        if ($this->writeInitialized && $this->localWorkingPath !== null) {
+            try {
+                StreamTransferHelper::copyLocalFileToPath($this->localWorkingPath, $this->filename);
+            } catch (\Throwable $cause) {
+                throw new FileAccessException("Cannot write to file: {$this->filename}", 0, $cause);
             }
-            $this->localWorkingPath = null;
-            $this->cleanupLocalWorkingPath = false;
         }
+        if ($this->cleanupLocalWorkingPath && is_string($this->localWorkingPath)) {
+            $this->unlinkPathSilently($this->localWorkingPath);
+        }
+        $this->localWorkingPath = null;
+        $this->cleanupLocalWorkingPath = false;
     }
 
     private function unlinkPathSilently(string $path): void

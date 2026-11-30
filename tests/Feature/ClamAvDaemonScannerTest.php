@@ -9,6 +9,8 @@ use Infocyph\Pathwise\StreamHandler\Scanner\ClamAvDaemonScanner;
 
 /**
  * @return array{process: resource, pipes: array<int, resource>, script: string, endpoint: string}
+ *
+ * @throws RuntimeException
  */
 function startFakeClamd(string $response, int $responseDelayMicroseconds = 0): array
 {
@@ -138,13 +140,11 @@ PHP;
 function stopFakeClamd(array $server): void
 {
     foreach ($server['pipes'] as $pipe) {
-        if (is_resource($pipe)) {
-            fclose($pipe);
-        }
+        fclose($pipe);
     }
 
     $status = proc_get_status($server['process']);
-    if (is_array($status) && ($status['running'] ?? false)) {
+    if ($status['running']) {
         proc_terminate($server['process']);
     }
     proc_close($server['process']);
@@ -154,6 +154,10 @@ function stopFakeClamd(array $server): void
     }
 }
 
+/**
+ * @throws RuntimeException
+ * @throws \Infocyph\Pathwise\Exceptions\UploadException
+ */
 function clamAvRequest(string $contents = 'scan-me'): MalwareScanRequest
 {
     $path = tempnam(sys_get_temp_dir(), 'pathwise_clamd_input_');
@@ -304,10 +308,8 @@ test('ClamAV TCP loopback policy rejects misleading host prefixes and malformed 
 ]);
 
 test('ClamAV accepts correctly parsed numeric loopback addresses', function (): void {
-    expect(new ClamAvDaemonScanner('tcp://127.23.45.67:3310'))
-        ->toBeInstanceOf(ClamAvDaemonScanner::class)
-        ->and(new ClamAvDaemonScanner('tcp://[::1]:3310'))
-        ->toBeInstanceOf(ClamAvDaemonScanner::class);
+    expect((new ClamAvDaemonScanner('tcp://127.23.45.67:3310'))->providerId())->toBe('clamav')
+        ->and((new ClamAvDaemonScanner('tcp://[::1]:3310'))->providerId())->toBe('clamav');
 });
 
 test('ClamAV rejects nonfinite and unrepresentable timeout configuration', function (float $seconds): void {

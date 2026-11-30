@@ -8,6 +8,9 @@ use InvalidArgumentException;
 
 final readonly class PublicFileResolution
 {
+    /**
+     * @throws InvalidArgumentException
+     */
     public function __construct(
         public string $path,
         public string $relativePath,

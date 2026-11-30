@@ -15,9 +15,13 @@ use Infocyph\Pathwise\Utils\FlysystemHelper;
 use Infocyph\Pathwise\Utils\PathHelper;
 use PhpBench\Attributes as Bench;
 
+/**
+ * Benchmarks are discovered and invoked by PHPBench.
+ *
+ * @api
+ */
 #[Bench\Iterations(1)]
 #[Bench\Revs(1)]
-#[Bench\BeforeMethods(['setUp'])]
 #[Bench\AfterMethods(['tearDown'])]
 final class ReleaseWorkloadsBench
 {
@@ -27,13 +31,18 @@ final class ReleaseWorkloadsBench
 
     private string $sourceDirectory;
 
-    public function setUp(): void
+    public function __construct()
     {
         $this->baseDirectory = PathHelper::join(sys_get_temp_dir(), 'pathwise_release_bench_' . uniqid('', true));
         $this->sourceDirectory = PathHelper::join($this->baseDirectory, 'source');
         $this->largeFile = PathHelper::join($this->baseDirectory, 'large.bin');
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     public function tearDown(): void
     {
         if (FlysystemHelper::directoryExists($this->baseDirectory)) {
@@ -41,61 +50,114 @@ final class ReleaseWorkloadsBench
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \Infocyph\Pathwise\Exceptions\FileSizeExceededException
+     * @throws \LogicException|\Throwable
+     */
     public function benchChunkAssembly100(): void
     {
         $this->runChunkAssembly(100);
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\QueueException|\InvalidArgumentException|\JsonException
+     */
     public function benchQueue100(): void
     {
         $this->runQueueWorkload(100);
     }
 
+    /**
+     * @throws \InvalidArgumentException|\Infocyph\Pathwise\Exceptions\FileAccessException|\RuntimeException|\Infocyph\Pathwise\Exceptions\DownloadException
+     * @throws \League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\FileNotFoundException|\Infocyph\Pathwise\Exceptions\FileSizeExceededException
+     * @throws \LogicException|\Throwable
+     */
     public function benchReader128KiB(): void
     {
         $this->consumeReader(131_072);
     }
 
+    /**
+     * @throws \InvalidArgumentException|\Infocyph\Pathwise\Exceptions\FileAccessException|\RuntimeException|\Infocyph\Pathwise\Exceptions\DownloadException
+     * @throws \League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\FileNotFoundException|\Infocyph\Pathwise\Exceptions\FileSizeExceededException
+     * @throws \LogicException|\Throwable
+     */
     public function benchReader64KiB(): void
     {
         $this->consumeReader(65_536);
     }
 
+    /**
+     * @throws \InvalidArgumentException|\Infocyph\Pathwise\Exceptions\FileAccessException|\RuntimeException|\Infocyph\Pathwise\Exceptions\DownloadException
+     * @throws \League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\FileNotFoundException|\Infocyph\Pathwise\Exceptions\FileSizeExceededException
+     * @throws \LogicException|\Throwable
+     */
     public function benchReader8KiB(): void
     {
         $this->consumeReader(8_192);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\InvalidArgumentException
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \RuntimeException
+     */
     public function benchSyncChecksum1000Files(): void
     {
         $this->runSyncWorkload(SyncComparison::CHECKSUM);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\InvalidArgumentException
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \RuntimeException
+     */
     public function benchSyncSize1000Files(): void
     {
         $this->runSyncWorkload(SyncComparison::SIZE);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\InvalidArgumentException
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \RuntimeException
+     */
     public function benchSyncSizeAndModifiedTime1000Files(): void
     {
         $this->runSyncWorkload(SyncComparison::SIZE_AND_MODIFIED_TIME);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\RuntimeException|\Throwable
+     */
     public function benchTransactionOneUpdate(): void
     {
         $this->runTransactionWorkload(1);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\RuntimeException|\Throwable
+     */
     public function benchTransactionTenUpdates(): void
     {
         $this->runTransactionWorkload(10);
     }
 
+    /**
+     * @throws \InvalidArgumentException|\Infocyph\Pathwise\Exceptions\FileAccessException|\RuntimeException|\Infocyph\Pathwise\Exceptions\DownloadException
+     * @throws \League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\FileNotFoundException|\Infocyph\Pathwise\Exceptions\FileSizeExceededException
+     * @throws \LogicException|\Throwable
+     */
     private function consumeReader(int $chunkSize): void
     {
         $this->createLargeFile();
+        $bytes = 0;
         foreach ((new SafeFileReader($this->largeFile))->chunks($chunkSize) as $chunk) {
-            strlen($chunk);
+            $bytes += strlen($chunk);
+        }
+        if ($bytes !== filesize($this->largeFile)) {
+            throw new \RuntimeException('Incomplete benchmark read.');
         }
 
         $download = new DownloadProcessor();
@@ -107,11 +169,21 @@ final class ReleaseWorkloadsBench
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function createLargeFile(): void
     {
         FlysystemHelper::write($this->largeFile, str_repeat('0123456789abcdef', 512 * 1024));
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \Infocyph\Pathwise\Exceptions\FileSizeExceededException
+     * @throws \LogicException|\Throwable
+     */
     private function runChunkAssembly(int $chunks, bool $reverse = false): void
     {
         $uploadDirectory = PathHelper::join($this->baseDirectory, 'uploads-' . $chunks);
@@ -135,6 +207,9 @@ final class ReleaseWorkloadsBench
         $uploader->finalizeChunkUpload("bench_{$chunks}");
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\QueueException|\InvalidArgumentException|\JsonException
+     */
     private function runQueueWorkload(int $jobs): void
     {
         $queue = new FileJobQueue(PathHelper::join($this->baseDirectory, "queue-{$jobs}.json"), maxJobs: $jobs);
@@ -144,6 +219,11 @@ final class ReleaseWorkloadsBench
         $queue->process(static function (): void {});
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\InvalidArgumentException
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \RuntimeException
+     */
     private function runSyncWorkload(SyncComparison $comparison): void
     {
         FlysystemHelper::createDirectory($this->sourceDirectory);
@@ -157,6 +237,9 @@ final class ReleaseWorkloadsBench
         (new DirectoryOperations($this->sourceDirectory))->syncTo($target, true, null, $comparison);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\RuntimeException|\Throwable
+     */
     private function runTransactionWorkload(int $updates): void
     {
         $this->createLargeFile();

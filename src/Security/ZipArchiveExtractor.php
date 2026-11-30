@@ -18,6 +18,8 @@ final class ZipArchiveExtractor
     /**
      * @param array<int, ZipArchiveManifestEntry> $entries
      * @param null|callable(): void $checkpoint
+     *
+     * @throws \Throwable|CompressionException|UnsafeArchiveEntryException
      */
     public static function extractToLocal(ZipArchive $archive, array $entries, string $root, ?callable $checkpoint = null): void
     {
@@ -61,6 +63,8 @@ final class ZipArchiveExtractor
 
     /**
      * @param list<string> $createdDirectories
+     *
+     * @throws \InvalidArgumentException
      */
     private static function cleanupCreatedDirectories(array $createdDirectories, string $root, bool $rootExisted, ?string $rootKey): void
     {
@@ -78,6 +82,9 @@ final class ZipArchiveExtractor
         }
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function cleanupDirectory(string $root, string $directory): void
     {
         try {
@@ -105,6 +112,8 @@ final class ZipArchiveExtractor
      * @param resource $input
      * @param resource $output
      * @param null|\Closure(): void $checkpoint
+     *
+     * @throws CompressionException|UnsafeArchiveEntryException
      */
     private static function copyValidatedBytes(mixed $input, mixed $output, ZipArchiveManifestEntry $entry, ?\Closure $checkpoint): void
     {
@@ -140,6 +149,8 @@ final class ZipArchiveExtractor
 
     /**
      * @param list<string> $createdDirectories
+     *
+     * @throws UnsafeArchiveEntryException|CompressionException
      */
     private static function ensureDirectory(
         string $root,
@@ -175,6 +186,10 @@ final class ZipArchiveExtractor
     /**
      * @param list<string> $createdDirectories
      * @param null|\Closure(): void $checkpoint
+     *
+     * @throws UnsafeArchiveEntryException
+     * @throws CompressionException|\Infocyph\Pathwise\Exceptions\FileAccessException
+     * @throws \InvalidArgumentException|\Throwable
      */
     private static function extractEntry(
         ZipArchive $archive,
@@ -222,6 +237,9 @@ final class ZipArchiveExtractor
         }
     }
 
+    /**
+     * @throws CompressionException
+     */
     private static function removeExistingTarget(string $target, string $entry): void
     {
         self::runSilently(static fn(): bool => unlink($target));
@@ -231,6 +249,9 @@ final class ZipArchiveExtractor
         }
     }
 
+    /**
+     * @throws CompressionException
+     */
     private static function replaceTarget(string $temporary, string $target, string $entry): void
     {
         if (self::runSilently(static fn(): bool => rename($temporary, $target))) {
@@ -260,7 +281,11 @@ final class ZipArchiveExtractor
         }
     }
 
-    /** @param resource $output */
+    /**
+     * @param resource $output
+     *
+     * @throws CompressionException
+     */
     private static function synchronizeOutput(mixed $output, string $entry): void
     {
         if (!fflush($output)) {
@@ -271,6 +296,9 @@ final class ZipArchiveExtractor
         }
     }
 
+    /**
+     * @throws CompressionException
+     */
     private static function temporarySibling(string $target): string
     {
         $directory = dirname($target);
@@ -294,7 +322,11 @@ final class ZipArchiveExtractor
         throw new CompressionException('Unable to allocate ZIP extraction staging file.');
     }
 
-    /** @param resource $output */
+    /**
+     * @param resource $output
+     *
+     * @throws CompressionException
+     */
     private static function writeChunk(mixed $output, string $chunk, string $entry): void
     {
         $offset = 0;
@@ -309,7 +341,12 @@ final class ZipArchiveExtractor
         }
     }
 
-    /** @param null|\Closure(): void $checkpoint */
+    /**
+     * @param null|\Closure(): void $checkpoint
+     *
+     * @throws CompressionException
+     * @throws UnsafeArchiveEntryException
+     */
     private static function writeEntry(ZipArchive $archive, ZipArchiveManifestEntry $entry, string $temporary, ?\Closure $checkpoint): void
     {
         $input = $archive->getStream($entry->archiveName);

@@ -24,8 +24,6 @@ final class StorageFactory
         'azure' => 'azure-blob-storage',
         'gcs' => 'google-cloud-storage',
         'gridfs' => 'mongodb-gridfs',
-        'sftp2' => 'sftp-v2',
-        'sftp3' => 'sftp-v3',
         'zip' => 'ziparchive',
         'zip-archive' => 'ziparchive',
     ];
@@ -42,13 +40,26 @@ final class StorageFactory
         'azure-blob-storage' => ['package' => 'league/flysystem-azure-blob-storage', 'adapter_class' => 'League\\Flysystem\\AzureBlobStorage\\AzureBlobStorageAdapter'],
         'google-cloud-storage' => ['package' => 'league/flysystem-google-cloud-storage', 'adapter_class' => 'League\\Flysystem\\GoogleCloudStorage\\GoogleCloudStorageAdapter'],
         'mongodb-gridfs' => ['package' => 'league/flysystem-gridfs', 'adapter_class' => 'League\\Flysystem\\GridFS\\GridFSAdapter'],
-        'sftp-v2' => ['package' => 'league/flysystem-sftp-v2', 'adapter_class' => 'League\\Flysystem\\PhpseclibV2\\SftpAdapter'],
-        'sftp-v3' => ['package' => 'league/flysystem-sftp-v3', 'adapter_class' => 'League\\Flysystem\\PhpseclibV3\\SftpAdapter'],
+        'sftp' => ['package' => 'phpseclib/phpseclib', 'adapter_class' => SftpAdapter::class],
         'webdav' => ['package' => 'league/flysystem-webdav', 'adapter_class' => 'League\\Flysystem\\WebDAV\\WebDAVAdapter'],
         'ziparchive' => ['package' => 'league/flysystem-ziparchive', 'adapter_class' => 'League\\Flysystem\\ZipArchive\\ZipArchiveAdapter'],
     ];
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @internal Reserved names for removed legacy SFTP drivers.
+     * @throws \InvalidArgumentException
+     */
+    public static function assertNotRetiredDriver(string $driver): void
+    {
+        if (in_array(strtolower(trim($driver)), ['sftp-v2', 'sftp2', 'sftp-v3', 'sftp3'], true)) {
+            throw new \InvalidArgumentException('Legacy SFTP v2/v3 support was removed in Pathwise 4.3. Configure the sftp driver with phpseclib 4.');
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @throws \InvalidArgumentException
+     */
     public static function createFilesystem(array $config): FilesystemOperator
     {
         self::assertUnambiguousConfig($config);
@@ -95,7 +106,10 @@ final class StorageFactory
         return self::OFFICIAL_DRIVERS[$normalized]['package'] ?? null;
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     * @throws \InvalidArgumentException
+     */
     private static function assertUnambiguousConfig(array $config): void
     {
         $hasFilesystem = array_key_exists('filesystem', $config);
@@ -120,7 +134,10 @@ final class StorageFactory
         return self::DRIVER_ALIASES[$normalized] ?? $normalized;
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     * @throws \InvalidArgumentException
+     */
     private static function createLocalFilesystem(array $config): FilesystemOperator
     {
         $root = $config['root'] ?? null;
@@ -131,7 +148,11 @@ final class StorageFactory
         return new Filesystem(new LocalFilesystemAdapter($root), self::resolveOptions($config));
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @throws \InvalidArgumentException
+     */
     private static function createLocalFilesystemFromConfig(array $config): FilesystemOperator
     {
         $adapter = self::resolveAdapter($config);
@@ -142,7 +163,10 @@ final class StorageFactory
         return self::createLocalFilesystem($config);
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     * @throws \InvalidArgumentException
+     */
     private static function createOfficialFilesystem(string $driver, array $config): FilesystemOperator
     {
         $driver = self::canonicalDriverName($driver);
@@ -161,7 +185,7 @@ final class StorageFactory
         }
 
         $adapterClass = $metadata['adapter_class'];
-        if (!class_exists($adapterClass)) {
+        if (!class_exists($adapterClass) || ($driver === 'sftp' && !class_exists(\phpseclib4\Net\SFTP::class))) {
             throw new \InvalidArgumentException(
                 "Storage driver '{$driver}' requires package '{$metadata['package']}'. "
                 . "Install it and provide either 'adapter' or 'constructor' config.",
@@ -196,16 +220,20 @@ final class StorageFactory
         return new Filesystem($adapter, self::resolveOptions($config));
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @throws \InvalidArgumentException
+     */
     private static function resolveAdapter(array $config): ?FilesystemAdapter
     {
-        /** @var FilesystemAdapter|null $adapter */
-        $adapter = self::resolveTypedConfigObject($config, 'adapter', FilesystemAdapter::class);
-
-        return $adapter;
+        return self::resolveTypedConfigObject($config, 'adapter', FilesystemAdapter::class);
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     * @throws \InvalidArgumentException
+     */
     private static function resolveDriver(array $config): string
     {
         $driverInput = $config['driver'] ?? 'local';
@@ -213,6 +241,7 @@ final class StorageFactory
             throw new \InvalidArgumentException('Storage "driver" must be a non-empty string.');
         }
 
+        self::assertNotRetiredDriver($driverInput);
         $driver = self::canonicalDriverName($driverInput);
         if ($driver === '') {
             throw new \InvalidArgumentException('Storage "driver" must be a non-empty string.');
@@ -224,6 +253,7 @@ final class StorageFactory
     /**
      * @param array<string, mixed> $config
      * @return array<string, mixed>
+     * @throws \InvalidArgumentException
      */
     private static function resolveOptions(array $config): array
     {
@@ -244,13 +274,14 @@ final class StorageFactory
         return $normalized;
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @throws \InvalidArgumentException
+     */
     private static function resolveProvidedFilesystem(array $config): ?FilesystemOperator
     {
-        /** @var FilesystemOperator|null $filesystem */
-        $filesystem = self::resolveTypedConfigObject($config, 'filesystem', FilesystemOperator::class);
-
-        return $filesystem;
+        return self::resolveTypedConfigObject($config, 'filesystem', FilesystemOperator::class);
     }
 
     /**
@@ -258,6 +289,7 @@ final class StorageFactory
      * @param array<string, mixed> $config
      * @param class-string<T> $expectedClass
      * @return T|null
+     * @throws \InvalidArgumentException
      */
     private static function resolveTypedConfigObject(array $config, string $key, string $expectedClass): ?object
     {

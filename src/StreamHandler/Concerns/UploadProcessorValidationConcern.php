@@ -27,7 +27,14 @@ trait UploadProcessorValidationConcern
     use UploadPublicationConcern;
     use UploadTrustPolicyConcern;
 
-    /** Get a unique destination for the uploaded file. */
+    /**
+     * Get a unique destination for the uploaded file.
+     *
+     * @throws UploadException
+     * @throws \League\Flysystem\FilesystemException|\League\Flysystem\UnableToCreateDirectory
+     * @throws \InvalidArgumentException
+     * @throws \RuntimeException
+     */
     private function buildDestination(string $fileName): string
     {
         $subDir = $this->useDateDirectories ? date('Y/m/d') : '';
@@ -74,56 +81,47 @@ trait UploadProcessorValidationConcern
         }
     }
 
-    private function copyImageToInspectionFile(string $filePath, string $tempFile): void
-    {
-        $stream = $this->storageReadStream($filePath);
-        $target = fopen($tempFile, 'wb');
-        if (!is_resource($stream) || !is_resource($target)) {
-            if (is_resource($stream)) {
-                fclose($stream);
-            }
-            if (is_resource($target)) {
-                fclose($target);
-            }
-            $this->unlinkFileSilently($tempFile);
-
-            throw new UploadException('Unable to inspect image dimensions.');
+    /**
+     * @throws UploadException
+     * @throws \RuntimeException
+     */
+    private function copyStorageInspectionInput(
+        string $filePath,
+        string $target,
+        string $mode,
+        int $expectedSize,
+        string $failureMessage,
+    ): void {
+        if ($expectedSize < 0) {
+            throw new UploadException($failureMessage);
         }
 
-        stream_copy_to_stream($stream, $target);
-        fclose($stream);
-        fclose($target);
-    }
-
-    private function copyToMalwareScanInput(string $filePath, string $target): void
-    {
         $source = $this->storageReadStream($filePath);
-        $destination = fopen($target, 'xb');
-        if (!is_resource($source) || !is_resource($destination)) {
-            if (is_resource($source)) {
-                fclose($source);
-            }
-            if (is_resource($destination)) {
-                fclose($destination);
-            }
-
-            throw new UploadException('Unable to prepare malware scan input.');
-        }
 
         try {
-            if (stream_copy_to_stream($source, $destination) === false) {
-                throw new UploadException('Unable to prepare malware scan input.');
+            $destination = fopen($target, $mode);
+            if (!is_resource($destination)) {
+                throw new UploadException($failureMessage);
+            }
+
+            try {
+                $limit = $expectedSize === PHP_INT_MAX ? -1 : $expectedSize + 1;
+                if (stream_copy_to_stream($source, $destination, $limit) !== $expectedSize || !fflush($destination)) {
+                    throw new UploadException($failureMessage);
+                }
+            } finally {
+                fclose($destination);
             }
         } finally {
             fclose($source);
-            fclose($destination);
-        }
-
-        if (!$this->runSilently(static fn(): bool => chmod($target, 0600))) {
-            throw new UploadException('Unable to secure malware scan input.');
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\League\Flysystem\UnableToDeleteFile
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function deleteIncomingFile(string $path): void
     {
         if ($this->storageFileExists($path)) {
@@ -131,7 +129,13 @@ trait UploadProcessorValidationConcern
         }
     }
 
-    /** Ensure the upload directory exists. */
+    /**
+     * Ensure the upload directory exists.
+     *
+     * @throws \League\Flysystem\FilesystemException|\League\Flysystem\UnableToCreateDirectory
+     * @throws \InvalidArgumentException
+     * @throws \RuntimeException
+     */
     private function ensureUploadDirectoryExists(): void
     {
         // Validate local context containment before any adapter mutation.
@@ -141,6 +145,12 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \InvalidArgumentException
+     * @throws \RuntimeException
+     */
     private function finalizeIncomingFile(string $source, string $extension): string
     {
         if ($this->namingStrategy === 'hash') {
@@ -156,13 +166,12 @@ trait UploadProcessorValidationConcern
                 return $destination;
             }
 
-            $destinationChecksum = $this->storageChecksum($destination, 'sha256');
-            $sourceChecksum = $this->storageChecksum($source, 'sha256');
-            if (
-                is_string($destinationChecksum)
-                && is_string($sourceChecksum)
-                && hash_equals($destinationChecksum, $sourceChecksum)
-            ) {
+            $destinationSize = $this->storageSize($destination);
+            $sourceSize = $this->storageSize($source);
+            if ($destinationSize === $sourceSize && hash_equals(
+                $this->publicationChecksum($destination, $destinationSize),
+                $this->publicationChecksum($source, $sourceSize),
+            )) {
                 $this->deleteIncomingFile($source);
 
                 return $destination;
@@ -183,7 +192,14 @@ trait UploadProcessorValidationConcern
         throw new UploadException('Unable to allocate a unique upload destination.');
     }
 
-    /** Get the MIME type of a file. */
+    /**
+     * Get the MIME type of a file.
+     *
+     * @throws UploadException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function getFileMimeType(string $filePath): string
     {
         $mimeType = $this->storageMimeType($filePath);
@@ -200,6 +216,9 @@ trait UploadProcessorValidationConcern
         return str_starts_with($fileType, 'image/');
     }
 
+    /**
+     * @throws UploadException
+     */
     private function malwareScanDigest(string $path): string
     {
         $digest = hash_file('sha256', $path);
@@ -210,8 +229,12 @@ trait UploadProcessorValidationConcern
         return $digest;
     }
 
-    /** @return array{string, string} */
-    private function materializeMalwareScanInput(string $filePath): array
+    /**
+     * @return array{string, string}
+     * @throws UploadException
+     * @throws \Throwable
+     */
+    private function materializeMalwareScanInput(string $filePath, int $expectedSize): array
     {
         $root = PathHelper::toAbsolutePath(sys_get_temp_dir());
         $directory = '';
@@ -232,7 +255,10 @@ trait UploadProcessorValidationConcern
         $target = PathHelper::join($directory, 'payload');
 
         try {
-            $this->copyToMalwareScanInput($filePath, $target);
+            $this->copyStorageInspectionInput($filePath, $target, 'xb', $expectedSize, 'Unable to prepare malware scan input.');
+            if (!$this->runSilently(static fn(): bool => chmod($target, 0600))) {
+                throw new UploadException('Unable to secure malware scan input.');
+            }
         } catch (\Throwable $exception) {
             $this->cleanupMalwareScanInput($target, $directory);
 
@@ -242,6 +268,11 @@ trait UploadProcessorValidationConcern
         return [$target, $directory];
     }
 
+    /**
+     * @throws UploadException
+     * @throws \InvalidArgumentException|\League\Flysystem\FilesystemException|\League\Flysystem\UnableToWriteFile|\League\Flysystem\UnableToDeleteFile
+     * @throws \RuntimeException
+     */
     private function moveIncomingFile(string $source, string $destination): void
     {
         $directDestination = $this->storageDirectLocalPath($destination);
@@ -257,7 +288,10 @@ trait UploadProcessorValidationConcern
                 try {
                     $this->storageWriteStream($destination, $stream);
                 } finally {
-                    fclose($stream);
+                    /** @psalm-var resource|closed-resource $stream */
+                    if (is_resource($stream)) {
+                        fclose($stream);
+                    }
                 }
 
                 $this->unlinkFileSilently($source);
@@ -282,8 +316,8 @@ trait UploadProcessorValidationConcern
 
         try {
             $this->storageCopy($source, $destination);
-        } catch (\Throwable) {
-            throw new UploadException('Failed to move incoming file.');
+        } catch (\Throwable $cause) {
+            throw new UploadException('Failed to move incoming file.', 0, $cause);
         }
 
         $this->storageDelete($source);
@@ -313,6 +347,9 @@ trait UploadProcessorValidationConcern
         return array_values(array_unique($normalized));
     }
 
+    /**
+     * @throws UploadException
+     */
     private function normalizeUploadSize(int|string $size): int
     {
         if (is_int($size)) {
@@ -335,6 +372,9 @@ trait UploadProcessorValidationConcern
         return $normalized;
     }
 
+    /**
+     * @throws UploadException
+     */
     private function performMalwareScan(
         \Infocyph\Pathwise\StreamHandler\MalwareScannerInterface $scanner,
         MalwareScanRequest $request,
@@ -346,8 +386,13 @@ trait UploadProcessorValidationConcern
         }
     }
 
-    /** @return array{string, bool} */
-    private function prepareImagePathForInspection(string $filePath): array
+    /**
+     * @return array{string, bool}
+     *
+     * @throws UploadException
+     * @throws \InvalidArgumentException
+     */
+    private function prepareImagePathForInspection(string $filePath, int $expectedSize): array
     {
         $directLocalPath = $this->storageDirectLocalPath($filePath);
         if ($directLocalPath !== null && is_file($directLocalPath)) {
@@ -359,18 +404,27 @@ trait UploadProcessorValidationConcern
             throw new UploadException('Unable to create temporary file for image validation.');
         }
 
-        $this->copyImageToInspectionFile($filePath, $tempFile);
+        try {
+            $this->copyStorageInspectionInput($filePath, $tempFile, 'wb', $expectedSize, 'Unable to inspect image dimensions.');
+        } catch (\Throwable $cause) {
+            $this->unlinkFileSilently($tempFile);
+            if ($cause instanceof UploadException) {
+                throw $cause;
+            }
+
+            throw new UploadException('Unable to inspect image dimensions.', 0, $cause);
+        }
 
         return [$tempFile, true];
     }
 
+    /**
+     * @throws \RuntimeException
+     */
     private function readHeaderBytes(string $filePath, int $length): ?string
     {
         $length = max(1, $length);
         $stream = $this->storageReadStream($filePath);
-        if (!is_resource($stream)) {
-            return null;
-        }
 
         try {
             $bytes = fread($stream, $length);
@@ -392,6 +446,10 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     * @throws \Throwable
+     */
     private function scanForMalware(string $filePath, string $extension, int $expectedSize): void
     {
         if ($this->malwareScanMode === MalwareScanMode::OFF) {
@@ -406,7 +464,7 @@ trait UploadProcessorValidationConcern
             return;
         }
 
-        [$scanPath, $scanDirectory] = $this->materializeMalwareScanInput($filePath);
+        [$scanPath, $scanDirectory] = $this->materializeMalwareScanInput($filePath, $expectedSize);
 
         try {
             $request = new MalwareScanRequest(
@@ -455,6 +513,10 @@ trait UploadProcessorValidationConcern
         $this->runSilently(static fn(): bool => unlink($path));
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \RuntimeException
+     */
     private function validateContentTypeIntegrity(string $filePath, string $fileType, string $extension): void
     {
         if (!$this->strictContentTypeValidation) {
@@ -470,6 +532,9 @@ trait UploadProcessorValidationConcern
         $this->validateMagicSignatureForExtension($filePath, $normalizedExtension);
     }
 
+    /**
+     * @throws UploadException
+     */
     private function validateDirectoryPath(string $path): string
     {
         if ($path === '' || str_contains($path, "\0")) {
@@ -482,6 +547,8 @@ trait UploadProcessorValidationConcern
     /**
      * @param array<string, mixed> $file
      * @return array{error: int, size: int, tmp_name: string, name: string}
+     * @throws UploadException
+     * @throws FileSizeExceededException
      */
     private function validateFile(array $file): array
     {
@@ -520,6 +587,9 @@ trait UploadProcessorValidationConcern
         ];
     }
 
+    /**
+     * @throws UploadException
+     */
     private function validateFileExtension(string $extension): void
     {
         $normalized = $this->normalizeExtension($extension);
@@ -536,7 +606,11 @@ trait UploadProcessorValidationConcern
         ));
     }
 
-    /** Validate file size. */
+    /**
+     * Validate file size.
+     *
+     * @throws FileSizeExceededException
+     */
     private function validateFileSize(int $size): void
     {
         if ($size > $this->maxFileSize) {
@@ -544,7 +618,11 @@ trait UploadProcessorValidationConcern
         }
     }
 
-    /** Validate the file type. */
+    /**
+     * Validate the file type.
+     *
+     * @throws UploadException
+     */
     private function validateFileType(string $fileType): void
     {
         if ($this->allowedFileTypes === []) {
@@ -555,16 +633,25 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileSizeExceededException|\Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \Throwable
+     */
     private function validateFinalizedUpload(string $destination): void
     {
         $extension = pathinfo($destination, PATHINFO_EXTENSION);
         $this->validateUploadedPayload($destination, $extension);
     }
 
-    /** Validate image dimensions. */
-    private function validateImageDimensions(string $filePath): void
+    /**
+     * Validate image dimensions.
+     *
+     * @throws UploadException
+     * @throws \InvalidArgumentException
+     */
+    private function validateImageDimensions(string $filePath, int $expectedSize): void
     {
-        [$pathForInspection, $cleanup] = $this->prepareImagePathForInspection($filePath);
+        [$pathForInspection, $cleanup] = $this->prepareImagePathForInspection($filePath, $expectedSize);
 
         try {
             $dimensions = getimagesize($pathForInspection);
@@ -587,6 +674,10 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     * @throws \RuntimeException
+     */
     private function validateMagicSignatureForExtension(string $filePath, string $extension): void
     {
         $header = $this->readHeaderBytes($filePath, 16);
@@ -611,6 +702,9 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function validateMimeTypeMatchesExtension(string $fileType, string $extension): void
     {
         $allowedMimes = match ($extension) {
@@ -640,6 +734,10 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileSizeExceededException|\Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \Throwable
+     */
     private function validateUploadedPayload(string $filePath, string $extension): string
     {
         $actualSize = $this->storageSize($filePath);
@@ -651,7 +749,7 @@ trait UploadProcessorValidationConcern
         $this->validateFileType($fileType);
         $this->validateContentTypeIntegrity($filePath, $fileType, $extension);
         if ($this->isImage($fileType)) {
-            $this->validateImageDimensions($filePath);
+            $this->validateImageDimensions($filePath, $actualSize);
         }
 
         return $fileType;

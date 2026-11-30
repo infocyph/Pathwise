@@ -38,6 +38,10 @@ final readonly class FileJobQueue
 
     private FileQueueStateStore $stateStore;
 
+    /**
+     * @throws QueueException
+     * @throws InvalidArgumentException
+     */
     public function __construct(
         private string $queueFilePath,
         private int $reservationTimeout = 300,
@@ -62,6 +66,9 @@ final readonly class FileJobQueue
         $this->decodeQueueData($this->stateStore->read());
     }
 
+    /**
+     * @throws QueueException
+     */
     public function acknowledge(QueueReservation $reservation): void
     {
         $this->mutateQueueData(function (array $data) use ($reservation): array {
@@ -74,6 +81,8 @@ final readonly class FileJobQueue
 
     /**
      * @param array<array-key, mixed> $payload
+     * @throws InvalidArgumentException
+     * @throws QueueException
      */
     public function enqueue(string $type, array $payload = [], int $priority = 0): string
     {
@@ -104,6 +113,10 @@ final readonly class FileJobQueue
         });
     }
 
+    /**
+     * @throws JsonException
+     * @throws QueueException
+     */
     public function fail(QueueReservation $reservation, \Throwable|string $failure): void
     {
         $message = $failure instanceof \Throwable ? $failure->getMessage() : $failure;
@@ -125,6 +138,9 @@ final readonly class FileJobQueue
 
     /**
      * @param callable(QueueReservation): void $handler
+     * @throws InvalidArgumentException
+     * @throws JsonException
+     * @throws QueueException
      */
     public function process(callable $handler, int $maxJobs = 0): QueueProcessResult
     {
@@ -159,6 +175,9 @@ final readonly class FileJobQueue
         return new QueueProcessResult($processed, $failed);
     }
 
+    /**
+     * @throws QueueException
+     */
     public function release(QueueReservation $reservation): void
     {
         $this->mutateQueueData(function (array $data) use ($reservation): array {
@@ -174,6 +193,9 @@ final readonly class FileJobQueue
         });
     }
 
+    /**
+     * @throws QueueException
+     */
     public function renew(QueueReservation $reservation): QueueReservation
     {
         return $this->mutateQueueData(function (array $data) use ($reservation): array {
@@ -182,10 +204,14 @@ final readonly class FileJobQueue
             $job['reservedAt'] = time();
             $data['processing'][$index] = $job;
 
+            /** @psalm-var QueueState $data The index replaces an existing job without changing list keys. */
             return [$data, $this->reservationFromJob($job)];
         });
     }
 
+    /**
+     * @throws QueueException
+     */
     public function reserve(): ?QueueReservation
     {
         return $this->mutateQueueData($this->reserveFromQueueState(...));
@@ -193,6 +219,7 @@ final readonly class FileJobQueue
 
     /**
      * @return array{pending: int, processing: int, failed: int, file: string}
+     * @throws QueueException
      */
     public function stats(): array
     {
@@ -206,6 +233,9 @@ final readonly class FileJobQueue
         ];
     }
 
+    /**
+     * @throws JsonException
+     */
     private static function normalizeFailureMessage(string $message): string
     {
         $encoded = json_encode($message, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
@@ -223,7 +253,10 @@ final readonly class FileJobQueue
         return $message;
     }
 
-    /** @param array<array-key, mixed> $value */
+    /**
+     * @param array<array-key, mixed> $value
+     * @throws QueueException
+     */
     private function assertNoFailureState(array $value): void
     {
         if (isset($value['error']) || isset($value['failedAt'])) {
@@ -231,7 +264,10 @@ final readonly class FileJobQueue
         }
     }
 
-    /** @param array<array-key, mixed> $value */
+    /**
+     * @param array<array-key, mixed> $value
+     * @throws QueueException
+     */
     private function assertNoReservationState(array $value): void
     {
         if (isset($value['reservedAt']) || isset($value['leaseToken'])) {
@@ -239,7 +275,10 @@ final readonly class FileJobQueue
         }
     }
 
-    /** @param QueueState $data */
+    /**
+     * @param QueueState $data
+     * @throws QueueException
+     */
     private function assertUniqueJobIds(array $data): void
     {
         $seen = [];
@@ -253,7 +292,10 @@ final readonly class FileJobQueue
         }
     }
 
-    /** @return QueueState */
+    /**
+     * @return QueueState
+     * @throws QueueException
+     */
     private function decodeQueueData(string $content): array
     {
         if ($content === '') {
@@ -272,18 +314,13 @@ final readonly class FileJobQueue
         if (($decoded['version'] ?? null) !== self::STATE_VERSION) {
             throw new QueueException('Queue state version is missing or unsupported.');
         }
+        $state = ['version' => self::STATE_VERSION];
         foreach (['pending', 'processing', 'failed'] as $bucket) {
             if (!array_key_exists($bucket, $decoded)) {
                 throw new QueueException("Queue state is missing the {$bucket} bucket.");
             }
+            $state[$bucket] = $this->normalizeJobList($decoded[$bucket], $bucket);
         }
-
-        $state = [
-            'version' => self::STATE_VERSION,
-            'pending' => $this->normalizeJobList($decoded['pending'], 'pending'),
-            'processing' => $this->normalizeJobList($decoded['processing'], 'processing'),
-            'failed' => $this->normalizeJobList($decoded['failed'], 'failed'),
-        ];
         if ($this->jobCount($state) > $this->maxJobs) {
             throw new QueueException('Queue exceeds the configured job-count limit.');
         }
@@ -303,7 +340,10 @@ final readonly class FileJobQueue
         ];
     }
 
-    /** @param QueueState $data */
+    /**
+     * @param QueueState $data
+     * @throws QueueException
+     */
     private function encodeQueueData(array $data): string
     {
         try {
@@ -328,6 +368,7 @@ final readonly class FileJobQueue
     /**
      * @param QueueJob $job
      * @return QueueJob
+     * @throws QueueException
      */
     private function leaseJob(array $job): array
     {
@@ -341,6 +382,7 @@ final readonly class FileJobQueue
      * @template T
      * @param callable(QueueState): array{0: QueueState, 1: T} $mutation
      * @return T
+     * @throws QueueException
      */
     private function mutateQueueData(callable $mutation): mixed
     {
@@ -351,6 +393,9 @@ final readonly class FileJobQueue
         });
     }
 
+    /**
+     * @throws QueueException
+     */
     private function newOpaqueId(string $prefix): string
     {
         try {
@@ -363,6 +408,7 @@ final readonly class FileJobQueue
     /**
      * @param array<array-key, mixed> $value
      * @return QueueJob
+     * @throws QueueException
      */
     private function normalizeBaseJob(array $value): array
     {
@@ -391,6 +437,7 @@ final readonly class FileJobQueue
      * @param QueueJob $job
      * @param array<array-key, mixed> $value
      * @return QueueJob
+     * @throws QueueException
      */
     private function normalizeFailedJob(array $job, array $value): array
     {
@@ -409,7 +456,10 @@ final readonly class FileJobQueue
         return $job;
     }
 
-    /** @return QueueJob */
+    /**
+     * @return QueueJob
+     * @throws QueueException
+     */
     private function normalizeJob(mixed $value, string $bucket): array
     {
         if (!is_array($value)) {
@@ -431,7 +481,10 @@ final readonly class FileJobQueue
         return $job;
     }
 
-    /** @return list<QueueJob> */
+    /**
+     * @return list<QueueJob>
+     * @throws QueueException
+     */
     private function normalizeJobList(mixed $value, string $bucket): array
     {
         if (!is_array($value) || !array_is_list($value)) {
@@ -441,7 +494,10 @@ final readonly class FileJobQueue
         return array_map(fn(mixed $job): array => $this->normalizeJob($job, $bucket), $value);
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * @return array<string, mixed>
+     * @throws QueueException
+     */
     private function normalizePayload(mixed $value): array
     {
         if (!is_array($value)) {
@@ -472,6 +528,7 @@ final readonly class FileJobQueue
      * @param QueueJob $job
      * @param array<array-key, mixed> $value
      * @return QueueJob
+     * @throws QueueException
      */
     private function normalizeProcessingJob(array $job, array $value): array
     {
@@ -493,7 +550,11 @@ final readonly class FileJobQueue
         return $job;
     }
 
-    /** @param QueueState $data */
+    /**
+     * @param QueueState $data
+     * @return int<0, max>
+     * @throws QueueException
+     */
     private function processingIndexForLease(array $data, QueueReservation $reservation): int
     {
         foreach ($data['processing'] as $index => $job) {
@@ -539,7 +600,10 @@ final readonly class FileJobQueue
         return $data;
     }
 
-    /** @param QueueJob $job */
+    /**
+     * @param QueueJob $job
+     * @throws QueueException
+     */
     private function reservationFromJob(array $job): QueueReservation
     {
         $reservedAt = $job['reservedAt'] ?? null;
@@ -563,6 +627,7 @@ final readonly class FileJobQueue
     /**
      * @param QueueState $data
      * @return array{0: QueueState, 1: QueueReservation|null}
+     * @throws QueueException
      */
     private function reserveFromQueueState(array $data): array
     {

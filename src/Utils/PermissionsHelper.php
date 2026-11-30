@@ -8,6 +8,7 @@ use Infocyph\Pathwise\Exceptions\FileAccessException;
 use Infocyph\Pathwise\Exceptions\MissingExtensionException;
 use Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException;
 
+/** @api */
 class PermissionsHelper
 {
     private const array PERMISSION_TRIPLETS = ['---', '--x', '-w-', '-wx', 'r--', 'r-x', 'rw-', 'rwx'];
@@ -19,7 +20,10 @@ class PermissionsHelper
      * path has executable permissions for the current user.
      *
      * @param string $path The path to the file or directory to check.
+     *
      * @return bool True if the path is executable, false otherwise.
+     *
+     * @throws UnsupportedStorageOperationException
      */
     public static function canExecute(string $path): bool
     {
@@ -36,7 +40,10 @@ class PermissionsHelper
      * path is readable and false otherwise.
      *
      * @param string $path The path to the file or directory to check.
+     *
      * @return bool True if the path is readable, false otherwise.
+     *
+     * @throws UnsupportedStorageOperationException
      */
     public static function canRead(string $path): bool
     {
@@ -53,7 +60,10 @@ class PermissionsHelper
      * path is writable and false otherwise.
      *
      * @param string $path The path to check for writability.
+     *
      * @return bool True if the path is writable, false otherwise.
+     *
+     * @throws UnsupportedStorageOperationException
      */
     public static function canWrite(string $path): bool
     {
@@ -104,7 +114,10 @@ class PermissionsHelper
      * If the file or directory does not exist, this method returns null.
      *
      * @param string $path The path to the file or directory to format permissions for.
+     *
      * @return string|null The human-readable permissions string, or null if the path does not exist.
+     *
+     * @throws UnsupportedStorageOperationException
      */
     public static function getHumanReadablePermissions(string $path): ?string
     {
@@ -129,9 +142,13 @@ class PermissionsHelper
      *
      * @param string $path The path to the file or directory to retrieve
      *                     ownership for.
+     *
      * @return array{owner: string|null, group: string|null}|null An array containing the owner and group of the file
      *                                                            or directory, or null if the file or directory does not exist, or
      *                                                            if ownership functions are not supported on the current system.
+     *
+     * @throws MissingExtensionException
+     * @throws UnsupportedStorageOperationException
      */
     public static function getOwnership(string $path): ?array
     {
@@ -174,8 +191,11 @@ class PermissionsHelper
      * directory does not exist, it returns null.
      *
      * @param string $path The path to the file or directory.
+     *
      * @return string|null The permissions as an octal string, or null if the
      *                     path does not exist.
+     *
+     * @throws UnsupportedStorageOperationException
      */
     public static function getPermissions(string $path): ?string
     {
@@ -196,7 +216,10 @@ class PermissionsHelper
      * Determines if the given path is owned by the current user.
      *
      * @param string $path The path to the file or directory to check ownership on.
+     *
      * @return bool True if the path is owned by the current user, false otherwise.
+     *
+     * @throws UnsupportedStorageOperationException
      */
     public static function isOwnedByCurrentUser(string $path): bool
     {
@@ -211,8 +234,10 @@ class PermissionsHelper
      * @param string $path The path to the file or directory to set ownership on.
      * @param string $owner The username of the new owner.
      * @param string|null $group The groupname of the new group, or null to leave the group unchanged.
+     *
      * @throws FileAccessException If the ownership operation fails.
      * @throws MissingExtensionException If ownership functions are unavailable.
+     * @throws UnsupportedStorageOperationException
      */
     public static function setOwnership(string $path, string $owner, ?string $group = null): self
     {
@@ -242,7 +267,9 @@ class PermissionsHelper
      *
      * @param string $path The path to the file or directory to set permissions on.
      * @param int $permissions The new permissions for the file or directory.
+     *
      * @throws FileAccessException If the operation fails.
+     * @throws UnsupportedStorageOperationException
      */
     public static function setPermissions(string $path, int $permissions): self
     {
@@ -254,6 +281,9 @@ class PermissionsHelper
         return new self();
     }
 
+    /**
+     * @throws UnsupportedStorageOperationException
+     */
     private static function assertDirectLocalPath(string $path): void
     {
         if (!FlysystemHelper::isLocalPath($path)) {

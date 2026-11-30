@@ -8,6 +8,9 @@ use InvalidArgumentException;
 
 final readonly class RangeDownloadMetadata
 {
+    /**
+     * @throws InvalidArgumentException
+     */
     public function __construct(
         public ?int $start,
         public ?int $end,

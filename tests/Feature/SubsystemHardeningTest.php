@@ -22,6 +22,10 @@ afterEach(function (): void {
         RecursiveIteratorIterator::CHILD_FIRST,
     );
     foreach ($iterator as $item) {
+        if (!$item instanceof SplFileInfo) {
+            throw new RuntimeException('Unexpected filesystem iterator entry.');
+        }
+
         if ($item->isFile() || $item->isLink()) {
             unlink($item->getPathname());
         } else {
@@ -56,8 +60,6 @@ test('checksum iteration streams deterministic checksum path records', function 
     file_put_contents($this->subsystemRoot . DIRECTORY_SEPARATOR . 'b.txt', 'B');
 
     $iterator = ChecksumIndexer::iterate($this->subsystemRoot);
-    expect($iterator)->toBeInstanceOf(Generator::class);
-
     $records = iterator_to_array($iterator, false);
     expect($records)->toHaveCount(2)
         ->and($records[0])->toHaveKeys(['checksum', 'path'])

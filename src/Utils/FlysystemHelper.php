@@ -33,7 +33,12 @@ final class FlysystemHelper
      * @param string $path The file path.
      * @param string $algorithm The hash algorithm to use. Defaults to 'sha256'.
      * @param FsConfig $config Additional configuration.
+     *
      * @return string|null The checksum, or null if the file doesn't exist or algorithm is unsupported.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function checksum(string $path, string $algorithm = 'sha256', array $config = []): ?string
     {
@@ -41,7 +46,7 @@ final class FlysystemHelper
             return null;
         }
 
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
 
         $config['checksum_algo'] = $algorithm;
 
@@ -70,29 +75,23 @@ final class FlysystemHelper
      * @param string $source The source file path.
      * @param string $destination The destination file path.
      * @param FsConfig $config Additional configuration.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function copy(string $source, string $destination, array $config = []): void
     {
-        [$destinationFilesystem, $destinationLocation] = self::filesystemForFile($destination);
+        [$destinationFilesystem, $destinationLocation] = self::filesystemFor($destination, false);
 
         // If source and destination resolve to the same filesystem, delegate copy operation directly.
-        [$sourceFilesystem, $sourceLocation] = self::filesystemForFile($source);
+        [$sourceFilesystem, $sourceLocation] = self::filesystemFor($source, false);
         if ($sourceFilesystem === $destinationFilesystem) {
             $sourceFilesystem->copy($sourceLocation, $destinationLocation, $config);
 
             return;
         }
-        $stream = $sourceFilesystem->readStream($sourceLocation);
-
-        if (!is_resource($stream)) {
-            throw new \RuntimeException("Unable to read source stream: {$source}");
-        }
-
-        try {
-            $destinationFilesystem->writeStream($destinationLocation, $stream, $config);
-        } finally {
-            fclose($stream);
-        }
+        self::transferStream($destinationFilesystem, $destinationLocation, $sourceFilesystem->readStream($sourceLocation), $config);
     }
 
     /**
@@ -101,6 +100,9 @@ final class FlysystemHelper
      * @param string $source The source directory path.
      * @param string $destination The destination directory path.
      * @param FsConfig $config Additional configuration.
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function copyDirectory(string $source, string $destination, array $config = []): void
     {
@@ -108,8 +110,8 @@ final class FlysystemHelper
             throw new \InvalidArgumentException('A directory cannot be copied into itself or one of its descendants.');
         }
 
-        [$sourceFilesystem, $sourceLocation] = self::filesystemForDirectory($source);
-        [$destinationFilesystem, $destinationLocation] = self::filesystemForDirectory($destination);
+        [$sourceFilesystem, $sourceLocation] = self::filesystemFor($source, true);
+        [$destinationFilesystem, $destinationLocation] = self::filesystemFor($destination, true);
         $destinationFilesystem->createDirectory($destinationLocation, $config);
 
         $listing = $sourceFilesystem->listContents($sourceLocation, true);
@@ -131,16 +133,7 @@ final class FlysystemHelper
                 continue;
             }
 
-            $stream = $sourceFilesystem->readStream($itemPath);
-            if (!is_resource($stream)) {
-                throw new \RuntimeException("Unable to read stream for '{$itemPath}'.");
-            }
-
-            try {
-                $destinationFilesystem->writeStream($targetPath, $stream, $config);
-            } finally {
-                fclose($stream);
-            }
+            self::transferStream($destinationFilesystem, $targetPath, $sourceFilesystem->readStream($itemPath), $config);
         }
     }
 
@@ -149,10 +142,14 @@ final class FlysystemHelper
      *
      * @param string $path The directory path.
      * @param FsConfig $config Additional configuration.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function createDirectory(string $path, array $config = []): void
     {
-        [$filesystem, $location] = self::filesystemForDirectory($path);
+        [$filesystem, $location] = self::filesystemFor($path, true);
         $filesystem->createDirectory($location, $config);
     }
 
@@ -160,10 +157,14 @@ final class FlysystemHelper
      * Delete a file.
      *
      * @param string $path The file path.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function delete(string $path): void
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
         $filesystem->delete($location);
     }
 
@@ -171,10 +172,14 @@ final class FlysystemHelper
      * Delete a directory.
      *
      * @param string $path The directory path.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function deleteDirectory(string $path): void
     {
-        [$filesystem, $location] = self::filesystemForDirectory($path);
+        [$filesystem, $location] = self::filesystemFor($path, true);
         $filesystem->deleteDirectory($location);
     }
 
@@ -182,11 +187,16 @@ final class FlysystemHelper
      * Check if a directory exists.
      *
      * @param string $path The directory path.
+     *
      * @return bool True if the directory exists, false otherwise.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function directoryExists(string $path): bool
     {
-        [$filesystem, $location] = self::filesystemForDirectory($path);
+        [$filesystem, $location] = self::filesystemFor($path, true);
 
         return $filesystem->directoryExists($location);
     }
@@ -195,11 +205,16 @@ final class FlysystemHelper
      * Check if a file exists.
      *
      * @param string $path The file path.
+     *
      * @return bool True if the file exists, false otherwise.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function fileExists(string $path): bool
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
 
         return $filesystem->fileExists($location);
     }
@@ -208,11 +223,16 @@ final class FlysystemHelper
      * Check if a path exists (file or directory).
      *
      * @param string $path The path to check.
+     *
      * @return bool True if the path exists, false otherwise.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function has(string $path): bool
     {
-        [$filesystem, $location] = self::filesystemForPath($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
 
         return $filesystem->has($location);
     }
@@ -227,6 +247,9 @@ final class FlysystemHelper
         return self::$defaultFilesystem !== null;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function hasMount(string $name): bool
     {
         return isset(self::$mounts[self::normalizeMountName($name)]);
@@ -239,13 +262,16 @@ final class FlysystemHelper
      */
     public static function isLocalPath(string $path): bool
     {
-        return !PathHelper::hasScheme($path)
-            && (PathHelper::isAbsolute($path) || self::$defaultFilesystem === null);
+        return (DIRECTORY_SEPARATOR === '/' && str_starts_with($path, '/'))
+            || (!PathHelper::hasScheme($path) && (self::$defaultFilesystem === null || PathHelper::isAbsolute($path)));
     }
 
     /**
      * Determine whether two paths resolve to the same filesystem and the target
      * is the source directory itself or one of its descendants.
+     *
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function isSameOrDescendant(string $sourceDirectory, string $target): bool
     {
@@ -253,8 +279,8 @@ final class FlysystemHelper
             return LocalPathContainment::isSameOrDescendant($sourceDirectory, $target);
         }
 
-        [$sourceFilesystem, $sourceLocation] = self::filesystemForDirectory($sourceDirectory);
-        [$targetFilesystem, $targetLocation] = self::filesystemForPath($target);
+        [$sourceFilesystem, $sourceLocation] = self::filesystemFor($sourceDirectory, true);
+        [$targetFilesystem, $targetLocation] = self::filesystemFor($target, false);
         if ($sourceFilesystem !== $targetFilesystem) {
             return false;
         }
@@ -270,11 +296,16 @@ final class FlysystemHelper
      * Get the last modified timestamp of a file.
      *
      * @param string $path The file path.
+     *
      * @return int The last modified timestamp.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function lastModified(string $path): int
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
 
         return $filesystem->lastModified($location);
     }
@@ -284,7 +315,14 @@ final class FlysystemHelper
      *
      * @param string $path The directory path.
      * @param bool $deep Whether to list recursively. Defaults to true.
+     *
      * @return list<array<string, mixed>> The list of contents.
+     *
+     * @api
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function listContents(string $path, bool $deep = true): array
     {
@@ -301,11 +339,16 @@ final class FlysystemHelper
      *
      * @param string $path The directory path.
      * @param bool $deep Whether to list recursively.
+     *
      * @return DirectoryListing<StorageAttributes> The directory listing.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function listContentsListing(string $path, bool $deep = true): DirectoryListing
     {
-        [$filesystem, $location] = self::filesystemForDirectory($path);
+        [$filesystem, $location] = self::filesystemFor($path, true);
 
         return $filesystem->listContents($location, $deep);
     }
@@ -314,7 +357,12 @@ final class FlysystemHelper
      * Get the MIME type of a file.
      *
      * @param string $path The file path.
+     *
      * @return string|null The MIME type, or null if the file doesn't exist.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function mimeType(string $path): ?string
     {
@@ -322,7 +370,7 @@ final class FlysystemHelper
             return null;
         }
 
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
 
         return $filesystem->mimeType($location);
     }
@@ -332,6 +380,8 @@ final class FlysystemHelper
      *
      * @param string $name The mount name.
      * @param FilesystemOperator $filesystem The filesystem to mount.
+     *
+     * @throws \InvalidArgumentException
      */
     public static function mount(string $name, FilesystemOperator $filesystem): void
     {
@@ -348,11 +398,15 @@ final class FlysystemHelper
      * @param string $source The source file path.
      * @param string $destination The destination file path.
      * @param FsConfig $config Additional configuration.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function move(string $source, string $destination, array $config = []): void
     {
-        [$destinationFilesystem, $destinationLocation] = self::filesystemForFile($destination);
-        [$sourceFilesystem, $sourceLocation] = self::filesystemForFile($source);
+        [$destinationFilesystem, $destinationLocation] = self::filesystemFor($destination, false);
+        [$sourceFilesystem, $sourceLocation] = self::filesystemFor($source, false);
 
         if ($sourceFilesystem === $destinationFilesystem) {
             $sourceFilesystem->move($sourceLocation, $destinationLocation, $config);
@@ -370,6 +424,9 @@ final class FlysystemHelper
      * @param string $source The source directory path.
      * @param string $destination The destination directory path.
      * @param FsConfig $config Additional configuration.
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function moveDirectory(string $source, string $destination, array $config = []): void
     {
@@ -386,12 +443,15 @@ final class FlysystemHelper
      *
      * @param string $path The file path.
      * @param FsConfig $config Additional configuration for URL generation.
+     *
      * @return string The public URL.
+     *
      * @throws \RuntimeException If public URL generation fails.
+     * @throws \InvalidArgumentException
      */
     public static function publicUrl(string $path, array $config = []): string
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
 
         try {
             return $filesystem->publicUrl($location, $config);
@@ -404,11 +464,16 @@ final class FlysystemHelper
      * Read the contents of a file.
      *
      * @param string $path The file path.
+     *
      * @return string The file contents.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function read(string $path): string
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
 
         return $filesystem->read($location);
     }
@@ -417,16 +482,25 @@ final class FlysystemHelper
      * Read a file as a stream.
      *
      * @param string $path The file path.
+     *
      * @return mixed The file stream resource.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function readStream(string $path): mixed
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
 
         return $filesystem->readStream($location);
     }
 
-    /** Replace an existing mount explicitly. */
+    /**
+     * Replace an existing mount explicitly.
+     *
+     * @throws \InvalidArgumentException
+     */
     public static function replaceMount(string $name, FilesystemOperator $filesystem): void
     {
         self::$mounts[self::normalizeMountName($name)] = $filesystem;
@@ -446,20 +520,26 @@ final class FlysystemHelper
      * Resolve a path to the Flysystem operator and relative location.
      *
      * @return array{FilesystemOperator, string}
+     *
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function resolve(string $path): array
     {
-        return self::filesystemForPath($path);
+        return self::filesystemFor($path, false);
     }
 
     /**
      * Resolve a directory path to the Flysystem operator and relative location.
      *
      * @return array{FilesystemOperator, string}
+     *
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function resolveDirectory(string $path): array
     {
-        return self::filesystemForDirectory($path);
+        return self::filesystemFor($path, true);
     }
 
     /**
@@ -477,10 +557,14 @@ final class FlysystemHelper
      *
      * @param string $path The file path.
      * @param string $visibility The visibility to set (e.g., 'public' or 'private').
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function setVisibility(string $path, string $visibility): void
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
         $filesystem->setVisibility($location, $visibility);
     }
 
@@ -488,11 +572,16 @@ final class FlysystemHelper
      * Get the size of a file.
      *
      * @param string $path The file path.
+     *
      * @return int The file size in bytes.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function size(string $path): int
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
 
         return $filesystem->fileSize($location);
     }
@@ -503,12 +592,15 @@ final class FlysystemHelper
      * @param string $path The file path.
      * @param DateTimeInterface $expiresAt The expiration time.
      * @param FsConfig $config Additional configuration for URL generation.
+     *
      * @return string The temporary URL.
+     *
      * @throws \RuntimeException If temporary URL generation fails.
+     * @throws \InvalidArgumentException
      */
     public static function temporaryUrl(string $path, DateTimeInterface $expiresAt, array $config = []): string
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
 
         try {
             return $filesystem->temporaryUrl($location, $expiresAt, $config);
@@ -521,6 +613,8 @@ final class FlysystemHelper
      * Unmount a filesystem.
      *
      * @param string $name The mount name.
+     *
+     * @throws \InvalidArgumentException
      */
     public static function unmount(string $name): void
     {
@@ -532,11 +626,16 @@ final class FlysystemHelper
      * Get the visibility of a file.
      *
      * @param string $path The file path.
+     *
      * @return string The visibility.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function visibility(string $path): string
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
 
         return $filesystem->visibility($location);
     }
@@ -547,10 +646,14 @@ final class FlysystemHelper
      * @param string $path The file path.
      * @param string $contents The contents to write.
      * @param FsConfig $config Additional configuration.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function write(string $path, string $contents, array $config = []): void
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
         $filesystem->write($location, $contents, $config);
     }
 
@@ -560,18 +663,29 @@ final class FlysystemHelper
      * @param string $path The file path.
      * @param mixed $stream The stream resource.
      * @param FsConfig $config Additional configuration.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function writeStream(string $path, mixed $stream, array $config = []): void
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemFor($path, false);
         $filesystem->writeStream($location, $stream, $config);
     }
 
     /**
      * @return array{FilesystemOperator, string}
+     *
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private static function filesystemFor(string $path, bool $directory): array
     {
+        if (DIRECTORY_SEPARATOR === '/' && str_starts_with($path, '/')) {
+            return [self::localFilesystem('/'), ltrim(PathHelper::normalize($path), '/')];
+        }
+
         [$mountedFilesystem, $mountedLocation] = self::resolveMountedFilesystem($path);
         if ($mountedFilesystem !== null) {
             $location = $directory ? rtrim($mountedLocation, '/') : ltrim($mountedLocation, '/');
@@ -586,53 +700,9 @@ final class FlysystemHelper
             return [self::$defaultFilesystem, $location];
         }
 
-        return $directory
-            ? self::filesystemForLocalDirectory($path)
-            : self::filesystemForLocalFile($path);
-    }
-
-    /**
-     * @return array{FilesystemOperator, string}
-     */
-    private static function filesystemForDirectory(string $path): array
-    {
-        return self::filesystemFor($path, true);
-    }
-
-    /**
-     * @return array{FilesystemOperator, string}
-     */
-    private static function filesystemForFile(string $path): array
-    {
-        return self::filesystemFor($path, false);
-    }
-
-    /**
-     * @return array{FilesystemOperator, string}
-     */
-    private static function filesystemForLocalDirectory(string $path): array
-    {
         [$root, $location] = self::localRootAndLocation($path);
 
-        return [self::localFilesystem($root), rtrim($location, '/')];
-    }
-
-    /**
-     * @return array{FilesystemOperator, string}
-     */
-    private static function filesystemForLocalFile(string $path): array
-    {
-        [$root, $location] = self::localRootAndLocation($path);
-
-        return [self::localFilesystem($root), ltrim($location, '/')];
-    }
-
-    /**
-     * @return array{FilesystemOperator, string}
-     */
-    private static function filesystemForPath(string $path): array
-    {
-        return self::filesystemFor($path, false);
+        return [self::localFilesystem($root), $directory ? rtrim($location, '/') : ltrim($location, '/')];
     }
 
     private static function localFilesystem(string $root): FilesystemOperator
@@ -651,6 +721,9 @@ final class FlysystemHelper
         return [DIRECTORY_SEPARATOR, ltrim($absolute, '/')];
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function normalizeMountName(string $name): string
     {
         $normalized = strtolower(trim($name));
@@ -705,6 +778,9 @@ final class FlysystemHelper
 
     /**
      * @return array{?FilesystemOperator, string}
+     *
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private static function resolveMountedFilesystem(string $path): array
     {
@@ -719,5 +795,27 @@ final class FlysystemHelper
         }
 
         return [self::$mounts[$mount], str_replace('\\', '/', $location)];
+    }
+
+    /**
+     * @param FsConfig $config
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     */
+    private static function transferStream(FilesystemOperator $filesystem, string $location, mixed $stream, array $config): void
+    {
+        if (!is_resource($stream)) {
+            throw new \RuntimeException("Unable to read stream for '{$location}'.");
+        }
+
+        try {
+            $filesystem->writeStream($location, $stream, $config);
+        } finally {
+            /** @psalm-var resource|closed-resource $stream */
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
     }
 }

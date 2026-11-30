@@ -2,6 +2,14 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Pathwise\Tests\Feature;
+
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use RuntimeException;
+use SplFileInfo;
+use ZipArchive;
 use Infocyph\Pathwise\DirectoryManager\DirectoryOperations;
 use Infocyph\Pathwise\Exceptions\CompressionException;
 use Infocyph\Pathwise\Exceptions\UnsafeArchiveEntryException;
@@ -33,6 +41,10 @@ afterEach(function () {
         RecursiveIteratorIterator::CHILD_FIRST,
     );
     foreach ($iterator as $item) {
+        if (!$item instanceof SplFileInfo) {
+            throw new RuntimeException('Unexpected filesystem iterator entry.');
+        }
+
         if ($item->isLink() || $item->isFile()) {
             unlink($item->getPathname());
         } else {
@@ -232,7 +244,7 @@ test('Windows ZIP segments reject ADS, device names and trailing-name aliases', 
             expect(fn () => ZipEntryValidator::validate($name, $root))
                 ->toThrow(UnsafeArchiveEntryException::class);
         } else {
-            expect(ZipEntryValidator::validate($name, $root))->toBeString();
+            expect(ZipEntryValidator::validate($name, $root))->toBe($name);
         }
     }
 });
@@ -274,7 +286,7 @@ test('ZIP rollback never follows a destination symlink changed at a checkpoint',
                 $entries,
                 $this->extractPath,
                 function () use ($target, $outside, &$changed): void {
-                    foreach (glob($this->extractPath . DIRECTORY_SEPARATOR . '.pathwise-zip-*.tmp') ?: [] as $temporary) {
+                    foreach (($entries = glob($this->extractPath . DIRECTORY_SEPARATOR . '.pathwise-zip-*.tmp')) === false ? [] : $entries as $temporary) {
                         clearstatcache(true, $temporary);
                         if (!$changed && filesize($temporary) > 0) {
                             unlink($target);
@@ -319,7 +331,7 @@ test('ZIP cleanup preserves outside files and directories after a parent is redi
                     if ($outsideTemporary !== null) {
                         return;
                     }
-                    foreach (glob($parent . DIRECTORY_SEPARATOR . 'child' . DIRECTORY_SEPARATOR . '.pathwise-zip-*.tmp') ?: [] as $temporary) {
+                    foreach (($entries = glob($parent . DIRECTORY_SEPARATOR . 'child' . DIRECTORY_SEPARATOR . '.pathwise-zip-*.tmp')) === false ? [] : $entries as $temporary) {
                         clearstatcache(true, $temporary);
                         if (filesize($temporary) > 0) {
                             rename($parent, $this->extractPath . DIRECTORY_SEPARATOR . 'saved-parent');
@@ -331,8 +343,11 @@ test('ZIP cleanup preserves outside files and directories after a parent is redi
                 },
             );
         })->toThrow(\Infocyph\Pathwise\Exceptions\TransactionRollbackException::class);
-        expect($outsideTemporary)->toBeString()
-            ->and(file_get_contents($outsideTemporary))->toBe('outside')
+        if (!is_string($outsideTemporary)) {
+            throw new RuntimeException('Expected outside archive fixture was not created.');
+        }
+
+        expect(file_get_contents($outsideTemporary))->toBe('outside')
             ->and(is_dir($outside . DIRECTORY_SEPARATOR . 'child'))->toBeTrue();
     } finally {
         $zip->close();

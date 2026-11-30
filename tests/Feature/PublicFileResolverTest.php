@@ -33,6 +33,10 @@ afterEach(function (): void {
         RecursiveIteratorIterator::CHILD_FIRST,
     );
     foreach ($iterator as $item) {
+        if (!$item instanceof SplFileInfo) {
+            throw new RuntimeException('Unexpected filesystem iterator entry.');
+        }
+
         if ($item->isLink() || $item->isFile()) {
             unlink($item->getPathname());
         } else {
@@ -127,4 +131,17 @@ test('Windows public-file resolution rejects alternate streams and device aliase
         expect(fn () => $resolver->resolve($this->publicRoot, $name))
             ->toThrow(DownloadException::class, 'Unsafe Windows public-file');
     }
+});
+
+test('reused public resolver detects changed content without caching file metadata', function (): void {
+    $resolver = new PublicFileResolver();
+    $relative = 'assets/app.txt';
+    $first = $resolver->resolve($this->publicRoot, $relative);
+    $contents = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n";
+    file_put_contents($first->path, $contents);
+    $second = $resolver->resolve($this->publicRoot, $relative);
+
+    expect($first->mimeType)->toBe('text/plain')
+        ->and($second->mimeType)->toBe('application/pdf')
+        ->and($second->size)->toBe(strlen($contents));
 });

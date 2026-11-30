@@ -31,15 +31,13 @@ use ZipArchive;
 /**
  * Pathwise 4 release workloads that exercise the boundaries introduced by the
  * major release. Fixtures are created outside measured subjects.
+ * @api
  */
 #[Bench\Iterations(1)]
 #[Bench\Revs(1)]
-#[Bench\BeforeMethods(['setUp'])]
 #[Bench\AfterMethods(['tearDown'])]
 final class Pathwise4ReleaseBench
 {
-    private string $adapterRoot;
-
     private string $archivePath;
 
     private string $baseDirectory;
@@ -58,7 +56,11 @@ final class Pathwise4ReleaseBench
 
     private string $uploadTempDirectory;
 
-    public function setUp(): void
+    /**
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
+    public function __construct()
     {
         FlysystemHelper::reset();
 
@@ -66,7 +68,7 @@ final class Pathwise4ReleaseBench
             sys_get_temp_dir(),
             'pathwise4_release_bench_' . bin2hex(random_bytes(8)),
         );
-        $this->adapterRoot = PathHelper::join($this->baseDirectory, 'adapter');
+        $adapterRoot = PathHelper::join($this->baseDirectory, 'adapter');
         $contextRoot = PathHelper::join($this->baseDirectory, 'context');
         $this->dedupDirectory = PathHelper::join($this->baseDirectory, 'dedup');
         $this->indexDirectory = PathHelper::join($this->baseDirectory, 'index');
@@ -75,7 +77,7 @@ final class Pathwise4ReleaseBench
 
         foreach ([
             $this->baseDirectory,
-            $this->adapterRoot,
+            $adapterRoot,
             $contextRoot,
             $this->dedupDirectory,
             $this->indexDirectory,
@@ -107,7 +109,7 @@ final class Pathwise4ReleaseBench
         $this->storageContext->filesystem();
 
         FlysystemHelper::setDefaultFilesystem(
-            new Filesystem(new LocalFilesystemAdapter($this->adapterRoot)),
+            new Filesystem(new LocalFilesystemAdapter($adapterRoot)),
         );
     }
 
@@ -117,6 +119,9 @@ final class Pathwise4ReleaseBench
         $this->deleteLocalTree($this->baseDirectory);
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
     public function benchAdapterStagedWriter(): void
     {
         $writer = new SafeFileWriter('staged-writer.bin');
@@ -124,6 +129,12 @@ final class Pathwise4ReleaseBench
         $writer->close();
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     * @throws \Infocyph\Pathwise\Exceptions\MissingExtensionException
+     * @throws \InvalidArgumentException|\Infocyph\Pathwise\Exceptions\NativeExecutionException
+     * @throws \Throwable|\Infocyph\Pathwise\Exceptions\UnsafeArchiveEntryException|\LogicException
+     */
     public function benchArchiveValidationAndExtraction(): void
     {
         $destination = PathHelper::join($this->baseDirectory, 'extract-' . bin2hex(random_bytes(4)));
@@ -137,6 +148,9 @@ final class Pathwise4ReleaseBench
         $archive->decompress($destination);
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
     public function benchAtomicLocalWriter(): void
     {
         $writer = new SafeFileWriter(PathHelper::join($this->baseDirectory, 'atomic-writer.bin'));
@@ -145,6 +159,9 @@ final class Pathwise4ReleaseBench
         $writer->close();
     }
 
+    /**
+     * @throws \RuntimeException
+     */
     public function benchCanonicalContainmentHighCardinality(): void
     {
         for ($index = 0; $index < 1_000; $index++) {
@@ -155,6 +172,10 @@ final class Pathwise4ReleaseBench
         }
     }
 
+    /**
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException|\League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\FileAccessException
+     */
     public function benchChecksumIteration500Files(): void
     {
         $count = 0;
@@ -167,6 +188,11 @@ final class Pathwise4ReleaseBench
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\DownloadException|\Infocyph\Pathwise\Exceptions\FileNotFoundException|\Infocyph\Pathwise\Exceptions\FileSizeExceededException|\RuntimeException
+     * @throws \InvalidArgumentException
+     * @throws \LogicException|\Throwable|\League\Flysystem\FilesystemException
+     */
     public function benchDownloadRangeIteration(): void
     {
         $download = new DownloadProcessor();
@@ -186,6 +212,11 @@ final class Pathwise4ReleaseBench
         }
     }
 
+    /**
+     * @throws \RuntimeException
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     * @throws \InvalidArgumentException|\League\Flysystem\FilesystemException
+     */
     public function benchHardLinkDeduplication200Files(): void
     {
         $result = ChecksumIndexer::deduplicateWithHardLinks($this->dedupDirectory);
@@ -194,6 +225,10 @@ final class Pathwise4ReleaseBench
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \Throwable
+     */
     public function benchMalwareStagingWithoutExternalEngine(): void
     {
         $uploader = new UploadProcessor();
@@ -203,6 +238,10 @@ final class Pathwise4ReleaseBench
         $uploader->setValidationSettings([], 4_194_304);
         $uploader->setMalwareScanMode(MalwareScanMode::REQUIRED);
         $uploader->setMalwareScanner(new class implements MalwareScannerInterface {
+            /**
+             * @throws \RuntimeException
+             */
+            #[\Override]
             public function scan(MalwareScanRequest $request): MalwareScanVerdict
             {
                 if (!is_file($request->localPath)) {
@@ -216,23 +255,32 @@ final class Pathwise4ReleaseBench
         $uploader->ingestSource(UploadSource::fromPath(
             $this->payloadFile,
             'payload.txt',
-            filesize($this->payloadFile) ?: null,
+            self::fixtureSize($this->payloadFile),
             'text/plain',
         ));
     }
 
+    /**
+     * @throws \RuntimeException
+     */
     public function benchPersistentHighCardinalityNormalization(): void
     {
-        $last = '';
-        for ($index = 0; $index < 10_000; $index++) {
+        $index = 0;
+        do {
             $last = PathHelper::normalize("tenant/{$index}/../object-{$index}/artifact.txt");
-        }
+            $index++;
+        } while ($index < 10_000);
 
         if (!str_contains($last, 'object-9999')) {
             throw new \RuntimeException('Persistent normalization benchmark returned an unexpected result.');
         }
     }
 
+    /**
+     * @throws \RuntimeException
+     * @throws \Infocyph\Pathwise\Exceptions\DownloadException|\Infocyph\Pathwise\Exceptions\FileNotFoundException
+     * @throws \InvalidArgumentException
+     */
     public function benchPublicFileResolution(): void
     {
         $resolver = new PublicFileResolver();
@@ -244,6 +292,9 @@ final class Pathwise4ReleaseBench
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\QueueException|\InvalidArgumentException|\RuntimeException
+     */
     public function benchQueueReserveReleaseRenewAcknowledge(): void
     {
         $queue = new FileJobQueue(PathHelper::join($this->baseDirectory, 'lease-queue.json'));
@@ -264,6 +315,10 @@ final class Pathwise4ReleaseBench
         $queue->acknowledge($reservation);
     }
 
+    /**
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     public function benchStorageContextHotResolve(): void
     {
         for ($index = 0; $index < 1_000; $index++) {
@@ -274,6 +329,10 @@ final class Pathwise4ReleaseBench
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \Throwable
+     */
     public function benchStrictUploadValidationAndPublication(): void
     {
         $uploader = new UploadProcessor();
@@ -285,23 +344,35 @@ final class Pathwise4ReleaseBench
         $uploader->ingestSource(UploadSource::fromPath(
             $this->payloadFile,
             'payload.txt',
-            filesize($this->payloadFile) ?: null,
+            self::fixtureSize($this->payloadFile),
             'text/plain',
         ));
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException|\Infocyph\Pathwise\Exceptions\FileAccessException
+     * @throws \Infocyph\Pathwise\Exceptions\NativeExecutionException
+     */
     public function benchTrustedAutoFileCopy(): void
     {
         $destination = PathHelper::join($this->baseDirectory, 'auto-copy-' . bin2hex(random_bytes(4)) . '.bin');
         (new FileOperations($this->largeFile))->setExecutionStrategy(ExecutionStrategy::AUTO)->copy($destination);
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException|\Infocyph\Pathwise\Exceptions\FileAccessException
+     * @throws \Infocyph\Pathwise\Exceptions\NativeExecutionException
+     */
     public function benchTrustedPhpFileCopy(): void
     {
         $destination = PathHelper::join($this->baseDirectory, 'php-copy-' . bin2hex(random_bytes(4)) . '.bin');
         (new FileOperations($this->largeFile))->setExecutionStrategy(ExecutionStrategy::PHP)->copy($destination);
     }
 
+    /**
+     * @throws \RuntimeException
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException|\Infocyph\Pathwise\Exceptions\FileSizeExceededException
+     */
     public function benchUploadStreamMaterialization(): void
     {
         $stream = fopen($this->payloadFile, 'rb');
@@ -313,7 +384,7 @@ final class Pathwise4ReleaseBench
             $source = UploadSource::fromStream(
                 $stream,
                 'payload.txt',
-                filesize($this->payloadFile) ?: null,
+                self::fixtureSize($this->payloadFile),
                 'text/plain',
             );
             $materialization = $source->materialize($this->uploadTempDirectory);
@@ -330,6 +401,16 @@ final class Pathwise4ReleaseBench
         }
     }
 
+    private static function fixtureSize(string $file): ?int
+    {
+        $size = filesize($file);
+
+        return $size === false ? null : $size;
+    }
+
+    /**
+     * @throws \RuntimeException
+     */
     private function createArchiveFixture(): void
     {
         $archive = new ZipArchive();

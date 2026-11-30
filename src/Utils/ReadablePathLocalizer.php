@@ -8,7 +8,12 @@ use Infocyph\Pathwise\Exceptions\FileAccessException;
 
 final class ReadablePathLocalizer
 {
-    /** @return array{path: string, cleanup: bool} */
+    /**
+     * @return array{path: string, cleanup: bool}
+     *
+     * @throws \League\Flysystem\FilesystemException|FileAccessException
+     * @throws \Throwable
+     */
     public static function resolve(string $filename, ?string $existingLocalPath = null): array
     {
         $normalized = PathHelper::normalize($filename);
@@ -26,6 +31,9 @@ final class ReadablePathLocalizer
         return ['path' => self::copyToTemporaryFile($normalized, $filename), 'cleanup' => true];
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|FileAccessException|\Throwable
+     */
     private static function copyToTemporaryFile(string $source, string $original): string
     {
         $input = FlysystemHelper::readStream($source);

@@ -2,17 +2,19 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Pathwise\Tests\Feature;
+
 use Infocyph\Pathwise\Core\ExecutionStrategy;
 use Infocyph\Pathwise\Exceptions\CompressionException;
 use Infocyph\Pathwise\Exceptions\NativeExecutionException;
 use Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException;
 use Infocyph\Pathwise\FileManager\FileOperations;
-use Infocyph\Pathwise\Native\NativeCommandRunner;
+use Infocyph\Pathwise\Native\BoundedProcess;
 use Infocyph\Pathwise\Native\NativeExecutionFailure;
 use Infocyph\Pathwise\Native\NativeExecutionLimits;
 use Infocyph\Pathwise\Native\NativeOperationsAdapter;
-use Infocyph\Pathwise\Results\NativeExecutionResult;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
+use InvalidArgumentException;
 use League\Flysystem\Filesystem;
 use League\Flysystem\Local\LocalFilesystemAdapter;
 
@@ -24,7 +26,7 @@ beforeEach(function () {
 afterEach(function () {
     FlysystemHelper::reset();
     if (is_dir($this->nativeRoot)) {
-        (new Infocyph\Pathwise\DirectoryManager\DirectoryOperations($this->nativeRoot))->delete(true);
+        (new \Infocyph\Pathwise\DirectoryManager\DirectoryOperations($this->nativeRoot))->delete(true);
     }
 });
 
@@ -52,18 +54,27 @@ test('native adapters return typed execution results', function () {
 
     $result = NativeOperationsAdapter::copyFile($source, $destination);
 
-    expect($result)->toBeInstanceOf(NativeExecutionResult::class)
-        ->and($result->exitCode)->toBeInt()
-        ->and($result->output)->toBeArray()
-        ->and($result->stdout)->toBeArray()
-        ->and($result->stderr)->toBeArray();
+    if (!NativeOperationsAdapter::canUseNativeFileCopy()) {
+        expect($result->success)->toBeFalse()
+            ->and($result->exitCode)->toBe(127)
+            ->and($result->failure)->toBe(NativeExecutionFailure::UNSUPPORTED)
+            ->and(file_exists($destination))->toBeFalse();
+
+        return;
+    }
+    expect($result->success)->toBeTrue()
+        ->and($result->exitCode)->toBe(0)
+        ->and($result->output)->toBe([])
+        ->and($result->stdout)->toBe([])
+        ->and($result->stderr)->toBe([])
+        ->and(file_get_contents($destination))->toBe('result');
 });
 
 test('bounded native execution is capability based instead of emulated', function () {
     if (PHP_OS_FAMILY === 'Windows') {
-        $result = NativeCommandRunner::run([PHP_BINARY, '-r', 'echo "unused";']);
+        $result = BoundedProcess::run([PHP_BINARY, '-r', 'echo "unused";']);
 
-        expect(NativeCommandRunner::supportsBoundedExecution())->toBeFalse()
+        expect(BoundedProcess::supportsBoundedExecution())->toBeFalse()
             ->and($result->success)->toBeFalse()
             ->and($result->failure)->toBe(NativeExecutionFailure::UNSUPPORTED)
             ->and(NativeOperationsAdapter::canUseNativeFileCopy())->toBeFalse()
@@ -75,18 +86,18 @@ test('bounded native execution is capability based instead of emulated', functio
         return;
     }
 
-    expect(NativeCommandRunner::supportsBoundedExecution())->toBeTrue();
+    expect(BoundedProcess::supportsBoundedExecution())->toBeTrue();
 });
 
 test('native command runner captures stdout and stderr without shell execution', function () {
-    if (!NativeCommandRunner::supportsBoundedExecution()) {
-        expect(NativeCommandRunner::run([PHP_BINARY, '-r', 'echo "unused";'])->failure)
+    if (!BoundedProcess::supportsBoundedExecution()) {
+        expect(BoundedProcess::run([PHP_BINARY, '-r', 'echo "unused";'])->failure)
             ->toBe(NativeExecutionFailure::UNSUPPORTED);
 
         return;
     }
 
-    $result = NativeCommandRunner::run([
+    $result = BoundedProcess::run([
         PHP_BINARY,
         '-r',
         'fwrite(STDOUT, "out\\n"); fwrite(STDERR, "err\\n");',
@@ -101,15 +112,15 @@ test('native command runner captures stdout and stderr without shell execution',
 });
 
 test('native command runner terminates commands that exceed the deadline', function () {
-    if (!NativeCommandRunner::supportsBoundedExecution()) {
-        expect(NativeCommandRunner::run([PHP_BINARY, '-r', 'echo "unused";'])->failure)
+    if (!BoundedProcess::supportsBoundedExecution()) {
+        expect(BoundedProcess::run([PHP_BINARY, '-r', 'echo "unused";'])->failure)
             ->toBe(NativeExecutionFailure::UNSUPPORTED);
 
         return;
     }
 
     $started = microtime(true);
-    $result = NativeCommandRunner::run(
+    $result = BoundedProcess::run(
         [PHP_BINARY, '-r', 'usleep(5000000);'],
         limits: new NativeExecutionLimits(
             timeoutSeconds: 0.10,
@@ -126,14 +137,14 @@ test('native command runner terminates commands that exceed the deadline', funct
 });
 
 test('native command runner bounds stdout', function () {
-    if (!NativeCommandRunner::supportsBoundedExecution()) {
-        expect(NativeCommandRunner::run([PHP_BINARY, '-r', 'echo "unused";'])->failure)
+    if (!BoundedProcess::supportsBoundedExecution()) {
+        expect(BoundedProcess::run([PHP_BINARY, '-r', 'echo "unused";'])->failure)
             ->toBe(NativeExecutionFailure::UNSUPPORTED);
 
         return;
     }
 
-    $result = NativeCommandRunner::run(
+    $result = BoundedProcess::run(
         [PHP_BINARY, '-r', 'fwrite(STDOUT, str_repeat("x", 8192));'],
         limits: new NativeExecutionLimits(
             stdoutBytes: 1_024,
@@ -150,14 +161,14 @@ test('native command runner bounds stdout', function () {
 });
 
 test('native command runner bounds stderr', function () {
-    if (!NativeCommandRunner::supportsBoundedExecution()) {
-        expect(NativeCommandRunner::run([PHP_BINARY, '-r', 'echo "unused";'])->failure)
+    if (!BoundedProcess::supportsBoundedExecution()) {
+        expect(BoundedProcess::run([PHP_BINARY, '-r', 'echo "unused";'])->failure)
             ->toBe(NativeExecutionFailure::UNSUPPORTED);
 
         return;
     }
 
-    $result = NativeCommandRunner::run(
+    $result = BoundedProcess::run(
         [PHP_BINARY, '-r', 'fwrite(STDERR, str_repeat("e", 8192));'],
         limits: new NativeExecutionLimits(
             stdoutBytes: 1_024,
@@ -174,8 +185,8 @@ test('native command runner bounds stderr', function () {
 });
 
 test('native command runner drains stdout and stderr concurrently without deadlock', function () {
-    if (!NativeCommandRunner::supportsBoundedExecution()) {
-        expect(NativeCommandRunner::run([PHP_BINARY, '-r', 'echo "unused";'])->failure)
+    if (!BoundedProcess::supportsBoundedExecution()) {
+        expect(BoundedProcess::run([PHP_BINARY, '-r', 'echo "unused";'])->failure)
             ->toBe(NativeExecutionFailure::UNSUPPORTED);
 
         return;
@@ -188,7 +199,7 @@ for ($i = 0; $i < 32; $i++) {
 }
 PHP;
 
-    $result = NativeCommandRunner::run(
+    $result = BoundedProcess::run(
         [PHP_BINARY, '-r', $script],
         limits: new NativeExecutionLimits(
             stdoutBytes: 262_144,
@@ -205,14 +216,14 @@ PHP;
 });
 
 test('native command runner exposes non-zero exit codes as typed failures', function () {
-    if (!NativeCommandRunner::supportsBoundedExecution()) {
-        expect(NativeCommandRunner::run([PHP_BINARY, '-r', 'echo "unused";'])->failure)
+    if (!BoundedProcess::supportsBoundedExecution()) {
+        expect(BoundedProcess::run([PHP_BINARY, '-r', 'echo "unused";'])->failure)
             ->toBe(NativeExecutionFailure::UNSUPPORTED);
 
         return;
     }
 
-    $result = NativeCommandRunner::run([PHP_BINARY, '-r', 'exit(7);']);
+    $result = BoundedProcess::run([PHP_BINARY, '-r', 'exit(7);']);
 
     expect($result->success)->toBeFalse()
         ->and($result->failure)->toBe(NativeExecutionFailure::EXIT_CODE)
@@ -243,8 +254,13 @@ test('forced native file operations reject mounted paths', function () {
 });
 
 test('native ZIP refuses file and directory symlinks without archiving outside content', function (): void {
-    if (PHP_OS_FAMILY === 'Windows' || !NativeOperationsAdapter::canUseNativeZipCompression()) {
-        expect(true)->toBeTrue();
+    if (PHP_OS_FAMILY === 'Windows') {
+        expect(BoundedProcess::run([PHP_BINARY, '-r', 'echo 1;'])->failure)->toBe(NativeExecutionFailure::UNSUPPORTED);
+
+        return;
+    }
+    if (!NativeOperationsAdapter::canUseNativeZipCompression()) {
+        expect(NativeOperationsAdapter::compressToZip($this->nativeRoot, $this->nativeRoot . '/out.zip')->failure)->toBe(NativeExecutionFailure::UNSUPPORTED);
 
         return;
     }
@@ -271,7 +287,7 @@ test('native ZIP refuses file and directory symlinks without archiving outside c
 
 test('native copy treats leading dashes and colons as local operands', function (): void {
     if (!NativeOperationsAdapter::canUseNativeFileCopy()) {
-        expect(true)->toBeTrue();
+        expect(NativeOperationsAdapter::copyFile($this->nativeRoot . '/missing', $this->nativeRoot . '/out')->failure)->toBe(NativeExecutionFailure::UNSUPPORTED);
 
         return;
     }
@@ -286,7 +302,7 @@ test('native copy treats leading dashes and colons as local operands', function 
 
 test('native ZIP resolves relative and leading dash destinations before changing directory', function (): void {
     if (!NativeOperationsAdapter::canUseNativeZipCompression()) {
-        expect(NativeOperationsAdapter::canUseNativeZipCompression())->toBeFalse();
+        expect(NativeOperationsAdapter::compressToZip($this->nativeRoot, $this->nativeRoot . '/out.zip')->failure)->toBe(NativeExecutionFailure::UNSUPPORTED);
 
         return;
     }
@@ -294,6 +310,9 @@ test('native ZIP resolves relative and leading dash destinations before changing
     mkdir($source);
     file_put_contents($source . DIRECTORY_SEPARATOR . 'input.txt', 'zip-operand');
     $previous = getcwd();
+    if ($previous === false) {
+        throw new \RuntimeException('Unable to resolve working directory.');
+    }
     chdir($this->nativeRoot);
     try {
         foreach (['relative.zip', '-archive.zip'] as $name) {

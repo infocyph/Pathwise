@@ -23,7 +23,7 @@ Guidelines:
   of the payload, but not a full PHP string copy.
 
 Strict uploads still materialize once for the validation/publication pipeline.
-Same-filesystem local publication prefers rename. Cross-device local publication
+Same-filesystem local upload publication uses no-replacement hard-link creation. Cross-device local publication
 uses a destination-side temporary file so a partially copied artifact is not
 published under its final name. Remote storage uses the strongest temporary
 object/move semantics exposed by the adapter without pretending those semantics
@@ -188,7 +188,7 @@ Audit, Retention and Watchers
 Cross-Platform Notes
 --------------------
 
-The release matrix covers Linux and Windows on PHP 8.4/8.5. Still account for:
+The release matrix covers Linux and Windows on PHP 8.4/8.5/8.6. Still account for:
 
 * Windows path case/drive/UNC behavior;
 * availability/permissions for symbolic and hard links;
@@ -237,20 +237,21 @@ no regressions that indicate accidental full-file buffering or security-check
 removal. Wall-clock values are recorded as baselines rather than brittle
 universal thresholds because CI hardware and storage vary.
 
-The 4.2 standalone comparison additionally enforces an unchanged 2% median successful
-RPM regression limit for tag 4.1 versus the candidate. The strict source loader
-overrides optimized Composer class maps and records file paths/SHA-256 values;
-missing or mixed revision files abort measurement. The synthetic in-process
+The 4.3 standalone comparison additionally enforces an unchanged 2% median successful
+RPM regression limit for tag 4.2.1 versus the candidate. The strict source loader
+overrides optimized Composer class maps and records file paths/SHA-256 values.
+Each child runs from the selected source directory and rejects missing files
+or files that resolve outside it. The synthetic in-process
 comparison and real HTTP profile have separate artifacts. CI repeats the
-comparison on PHP 8.4 and 8.5:
+comparison on PHP 8.4, 8.5 and 8.6:
 
 .. code-block:: bash
 
-   # Export tag 4.1's src/ into a separate baseline directory first.
-   php tests/Support/ComparePathwisePerformance.php /tmp/pathwise41/src "$PWD/src" /tmp/host-comparison.json
-   php tests/Support/PathwiseHostLoad.php /tmp/pathwise41/src "$PWD/src" /tmp/host-http-load.json
+   # Export tag 4.2.1's src/ into a separate baseline directory first.
+   php tests/Support/ComparePathwisePerformance.php /tmp/pathwise421/src "$PWD/src" > /tmp/host-comparison.json
+   php tests/Support/PathwiseHostLoad.php /tmp/pathwise421/src "$PWD/src" > /tmp/host-http-load.json
 
-The Linux HTTP test runner owns a two-worker Runwire 3.0 host and calls
+The Linux HTTP test runner owns a two-worker Runwire host and calls
 Pathwise's public-file resolver and download processor directly. It requires
 no framework. It validates complete small/256 KiB/range streaming
 responses at several concurrency levels, verifies every worker and warms clients

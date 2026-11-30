@@ -12,23 +12,25 @@
     "require": {
         "php": ">=8.4",
         "ext-fileinfo": "*",
+        "ext-filter": "*",
         "league/flysystem": "^3.36",
-        "league/flysystem-local": "^3.25.1",
+        "league/flysystem-local": "^3.35.3",
         "psr/log": "^3.0.2"
     },
     "require-dev": {
         "infocyph/phpforge": "dev-main@dev",
-        "infocyph/runwire": "^3.0"
+        "infocyph/runwire": "^4.0.1",
+        "phpseclib/phpseclib": "^4.0.4"
     },
     "conflict": {
-        "league/mime-type-detection": "<1.16"
+        "league/mime-type-detection": "<1.17"
     },
     "suggest": {
         "ext-posix": "required if you want to use permissions.",
         "ext-simplexml": "required if you want to use XML parsing.",
         "ext-xmlreader": "required if you want to use XML parsing.",
         "ext-zip": "required if you want to use compression.",
-        "infocyph/runwire": "^3.0 for optional borrowed runtime, request and coroutine context.",
+        "infocyph/runwire": "^4.0.1 for optional borrowed runtime, request and coroutine context.",
         "league/flysystem-async-aws-s3": "required for AsyncAWS S3 adapter support.",
         "league/flysystem-aws-s3-v3": "required for AWS S3 adapter support.",
         "league/flysystem-azure-blob-storage": "required for Azure Blob Storage adapter support.",
@@ -38,10 +40,9 @@
         "league/flysystem-memory": "required for in-memory adapter support.",
         "league/flysystem-path-prefixing": "required for path-prefixing adapter wrapper support.",
         "league/flysystem-read-only": "required for read-only adapter wrapper support.",
-        "league/flysystem-sftp-v2": "required for SFTP (v2) adapter support.",
-        "league/flysystem-sftp-v3": "required for SFTP (v3) adapter support.",
         "league/flysystem-webdav": "required for WebDAV adapter support.",
-        "league/flysystem-ziparchive": "required for ZipArchive adapter support."
+        "league/flysystem-ziparchive": "required for ZipArchive adapter support.",
+        "phpseclib/phpseclib": "^4.0.4 for the optional native SFTP adapter."
     },
     "minimum-stability": "stable",
     "prefer-stable": true,

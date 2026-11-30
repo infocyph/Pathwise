@@ -26,7 +26,12 @@ beforeEach(function () {
 afterEach(function () {
     FlysystemHelper::reset();
 
-    foreach (array_diff(scandir($this->tempDir), ['.', '..']) as $item) {
+    $entries = scandir($this->tempDir);
+    if ($entries === false) {
+        throw new RuntimeException('Unable to list compression test fixture.');
+    }
+
+    foreach (array_diff($entries, ['.', '..']) as $item) {
         $path = $this->tempDir . DIRECTORY_SEPARATOR . $item;
         if (is_file($path)) {
             unlink($path);
@@ -43,6 +48,10 @@ afterEach(function () {
             RecursiveIteratorIterator::CHILD_FIRST,
         );
         foreach ($iterator as $item) {
+            if (!$item instanceof SplFileInfo) {
+                throw new RuntimeException('Unexpected filesystem iterator entry.');
+            }
+
             $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
         }
         rmdir($this->mountRoot);
@@ -76,7 +85,11 @@ test('it decompresses a ZIP archive', function () {
         ->toBeTrue()
         ->and(file_exists($decompressDir . DIRECTORY_SEPARATOR . 'file2.txt'))->toBeTrue();
 
-    array_map('unlink', glob($decompressDir . DIRECTORY_SEPARATOR . '*'));
+    $entries = glob($decompressDir . DIRECTORY_SEPARATOR . '*');
+    if ($entries === false) {
+        throw new RuntimeException('Unable to list test fixture.');
+    }
+    array_map('unlink', $entries);
     rmdir($decompressDir);
 });
 
@@ -104,7 +117,7 @@ test('it fails to decompress with an incorrect password', function () {
     expect(fn () => $failedDecompressor->decompress($decompressDir))
         ->toThrow(CompressionException::class, 'Unable to extract ZIP entry');
 
-    foreach (glob($decompressDir . DIRECTORY_SEPARATOR . '*') ?: [] as $partialFile) {
+    foreach (($entries = glob($decompressDir . DIRECTORY_SEPARATOR . '*')) === false ? [] : $entries as $partialFile) {
         unlink($partialFile);
     }
     rmdir($decompressDir);
@@ -206,7 +219,11 @@ test('it emits progress events during compress and decompress', function () {
         expect($events)->not->toBeEmpty();
         expect(array_column($events, 'operation'))->toContain('compress', 'decompress');
     } finally {
-        array_map('unlink', glob($decompressDir . DIRECTORY_SEPARATOR . '*'));
+        $entries = glob($decompressDir . DIRECTORY_SEPARATOR . '*');
+        if ($entries === false) {
+            throw new RuntimeException('Unable to list test fixture.');
+        }
+        array_map('unlink', $entries);
         rmdir($decompressDir);
     }
 });

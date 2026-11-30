@@ -14,6 +14,10 @@ final readonly class PartitionedAuditSink implements AuditSink
 {
     public function __construct(private string $directory) {}
 
+    /**
+     * @throws AuditException
+     */
+    #[\Override]
     public function write(array $record): void
     {
         $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));

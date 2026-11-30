@@ -7,6 +7,9 @@ use Infocyph\Pathwise\StreamHandler\DownloadProcessor;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
 use Infocyph\Pathwise\Utils\PathHelper;
 
+/**
+ * @throws RuntimeException
+ */
 function downloadChunkTempDirectory(): string
 {
     $directory = PathHelper::join(sys_get_temp_dir(), 'pathwise_download_chunks_' . bin2hex(random_bytes(8)));

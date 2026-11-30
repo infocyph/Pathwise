@@ -175,16 +175,36 @@ See :doc:`malware-scanning` and :doc:`trust-boundaries`.
 Controlled Publication
 ----------------------
 
-For direct-local storage Pathwise publishes with atomic rename when the staged
-source and target filesystem permit it. When a local cross-device rename is not
-possible, Pathwise copies to an exclusive destination-side temporary file,
-flushes/verifies it, rechecks canonical containment, then atomically renames the
-temporary file into place. Partial temporary artifacts are cleaned on failure.
+For direct-local uploads Pathwise atomically creates a hard link to the verified
+staged file without replacing an existing destination, then removes the stage.
+When a direct link is unavailable (for example, across filesystems), Pathwise
+copies to an exclusive destination-side temporary file, flushes/verifies it,
+rechecks canonical containment, and publishes using the same no-replacement
+primitive. Filesystems without hard-link support fail closed rather than fall
+back to an overwriting rename. Strict publication permissions are applied before
+the destination is made visible. A cleanup failure after linking is reported as
+a published upload with failed cleanup; the destination is not rolled back.
+Partial temporary artifacts are cleaned on failure.
 
 For Flysystem/object storage, Pathwise uses temporary-object/move behavior the
-adapter can provide. It verifies size and checksum when the adapter exposes that
-capability, but it does not claim POSIX atomic rename, inode identity, symlink or
-Unix-mode guarantees for remote storage.
+adapter can provide. It verifies size and SHA-256 content using bounded streams
+before moving the staged object. Unreadable, incomplete or mismatched content
+fails publication rather than falling back to size-only validation. It does
+not claim atomic no-replacement, POSIX atomic rename, inode identity, symlink
+or Unix-mode guarantees for remote storage.
+
+If a remote move throws, the destination may already have been published.
+Pathwise reports an uncertain outcome rather than retrying the move, and never
+deletes a destination to compensate for this uncertainty. Reconcile destination
+content before retrying. A failed remote copy also has an uncertain staging
+outcome: do not delete its possible stage automatically. A failed move leaves
+any remaining stage for independent reconciliation. Only a successfully copied
+stage before a move attempt is eligible for failure cleanup, within a namespace
+controlled exclusively by the application. A failed cleanup preserves the
+original publication failure in the exception chain. Trusted ingest retains
+its original source when publication fails. Generic Flysystem operations
+cannot prove exclusive ownership against another writer; use provider-side
+conditional primitives or an isolated application-owned namespace.
 
 Resumable Uploads
 -----------------
@@ -204,6 +224,9 @@ Resumable Uploads
    }
 
 Upload IDs allow only letters, numbers, ``-`` and ``_`` and are length bounded.
+The valid ID ``0`` has its own session directory, distinct from ``upload``.
+Complete any legacy ``0`` sessions before upgrading; older versions stored them
+under the ambiguous ``upload`` directory.
 Chunk metadata is persisted in a manifest and must remain consistent across the
 session. ``ChunkUploadState`` exposes ``uploadId``, ``receivedChunks``,
 ``totalChunks`` and ``complete``.
@@ -219,8 +242,9 @@ Hash Naming and Collision Safety
 --------------------------------
 
 Hash naming is based on the actual payload content. If the deterministic target
-already exists, Pathwise compares source/destination checksums and reuses it
-only when the content matches. Different content at the same deterministic name
+already exists, Pathwise verifies sizes and computes SHA-256 from actual
+source and destination streams, reusing it only when the content matches.
+Adapter-reported checksum metadata is not treated as proof of byte identity. Different content at the same deterministic name
 is rejected rather than overwritten.
 
 Logging

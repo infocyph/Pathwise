@@ -15,6 +15,9 @@ use Infocyph\Pathwise\Exceptions\UploadException;
  */
 final readonly class UploadMaterialization
 {
+    /**
+     * @throws UploadException
+     */
     public function __construct(
         public string $path,
         public int $size,
@@ -44,6 +47,9 @@ final readonly class UploadMaterialization
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     public function assertUnchanged(): void
     {
         clearstatcache(true, $this->path);

@@ -9,19 +9,21 @@
 [![Documentation](https://img.shields.io/badge/Documentation-Pathwise-blue?logo=readthedocs&logoColor=white)](https://docs.infocyph.com/projects/Pathwise/)
 
 
-Pathwise 4 is a framework-neutral PHP 8.4+ filesystem toolkit built on Flysystem 3. It combines safe local file operations with instance-scoped storage topology, hardened upload/download pipelines, archive controls, file-backed queueing, observability, retention, indexing, policy enforcement, and bounded trusted-local native filesystem acceleration.
+Pathwise 4.3 is a framework-neutral PHP 8.4+ filesystem toolkit built on Flysystem 3. It combines safe local file operations with instance-scoped storage topology, hardened upload/download pipelines, archive controls, file-backed queueing, observability, retention, indexing, policy enforcement, and bounded trusted-local native filesystem acceleration.
 
 ## Requirements
 
 - PHP `>=8.4`
-- `ext-fileinfo`
-- `league/flysystem ^3.36`
+- `ext-fileinfo`, `ext-filter`
+- `league/flysystem ^3.36`, `league/flysystem-local ^3.35.3`
 - `psr/log ^3.0.2`
 
-ZIP, POSIX ownership, XML parsing, and remote Flysystem adapters are optional capabilities. Install only the extensions/adapters your application uses.
+ZIP, POSIX ownership, XML parsing and remote storage packages are optional. Install only the capabilities your application uses.
+
+**Upgrading from 4.2.1?** See the [4.3 migration guide](docs/migration-4.3.rst). This release intentionally retires the legacy SFTP drivers and Runwire 3 integration.
 
 ```bash
-composer require infocyph/pathwise:^4.0
+composer require infocyph/pathwise:^4.3
 ```
 
 ## Storage topology
@@ -42,7 +44,9 @@ $filesystem->write($location, "ready\n");
 $local = $storage->localPath('documents/readme.txt');
 ```
 
-`StorageFactory::createFilesystem()` remains the stateless constructor for built-in/official Flysystem adapters. Custom driver factories belong to a `StorageContext`, not a global registry.
+`StorageFactory::createFilesystem()` constructs built-in and supported Flysystem adapters. Custom driver factories belong to a `StorageContext`, not a global registry.
+
+Optional SFTP uses the `sftp` driver with `phpseclib/phpseclib ^4.0.4` and mandatory host-key pinning. This native Flysystem adapter is a temporary exception until a suitable upstream phpseclib 4 adapter is qualified. See [SFTP setup and limitations](docs/storage-adapters.rst).
 
 ## File and directory operations
 
@@ -148,9 +152,9 @@ The queue is intentionally direct-local: it uses typed opaque leases, stale-work
 
 For distributed deployments, let the host framework own a shared broker and use Pathwise inside workers. Separate local disks hold separate queues; network-mounted queue files are outside the supported contract. Pass shared storage keys and make handlers safe to retry. See the documentation's Queue guide for deployment and lease limits.
 
-## Optional borrowed Runwire 3.0 integration
+## Optional borrowed Runwire integration
 
-Runwire is an **optional host runtime**, using `^3.0` for integration development and suggested for deployments using the bridge. Normal Pathwise use does not instantiate or activate Runwire. The host owns its runtime, request, scope and cancellation.
+Runwire is an **optional host runtime**, using `^4.0.1` for integration development and suggested for deployments using the bridge. Normal Pathwise use does not instantiate or activate Runwire. The host owns its runtime, request, scope and cancellation.
 
 ```php
 use Infocyph\Pathwise\Integration\Runwire\RunwireExecutionContext;
@@ -181,7 +185,7 @@ Pathwise 4 includes explicit controls for:
 - queue state size/payload/job limits and lease ownership;
 - policy enforcement, audit sinks, retention, indexing, and watcher workloads.
 
-Generic application use of `NativeCommandRunner` is deprecated as of 4.1; application process work belongs to the host runtime. Pathwise 4.2 introduced optional integration through a passed execution context; 4.2.1 qualifies it against Runwire 3.0. Pathwise does not own host schedulers, worker lifecycles or process managers.
+Generic application use of `NativeCommandRunner` is deprecated as of 4.1; application process work belongs to the host runtime. Pathwise 4.2 introduced optional integration through a passed execution context; 4.2.1 qualified it against Runwire 3.0; 4.3 requires Runwire 4.0.1 or later within major version 4 for optional integration. Pathwise does not own host schedulers, worker lifecycles or process managers.
 
 Security-sensitive behavior is fail-closed where a configured capability is required. Local/remote capabilities remain explicit rather than silently emulated. Pathwise makes filesystem artifacts safe to treat as **data according to policy**; it does not make arbitrary uploaded/source/binary content safe to execute. See the documentation's **Trust Boundaries and Persistent Runtimes** guide for the full ownership model.
 

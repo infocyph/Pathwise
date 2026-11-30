@@ -5,143 +5,171 @@ declare(strict_types=1);
 namespace Infocyph\Pathwise\FileManager\Concerns;
 
 use Infocyph\Pathwise\Exceptions\FileAccessException;
+use Infocyph\Pathwise\Exceptions\MissingExtensionException;
+use Infocyph\Pathwise\Utils\FlysystemHelper;
 use Infocyph\Pathwise\Utils\SerializedValueValidator;
 use SimpleXMLElement;
-use SplFileObject;
 
 trait SafeFileWriterWriteConcern
 {
     /**
-     * @param list<mixed> $params
+     * Write content and verify checksum against the persisted file.
+     *
+     * @throws FileAccessException
+     * @throws \ValueError
      */
-    private function optionalBoolParam(array $params, int $index, bool $default): bool
+    public function writeAndVerify(string $content, string $algorithm = 'sha256'): self
     {
-        $value = $this->optionalParamValue($params, $index, $default);
-        if (!is_bool($value)) {
-            throw new FileAccessException("Expected bool parameter at index {$index}.");
+        if (!in_array($algorithm, hash_algos(), true)) {
+            throw new FileAccessException("Unsupported checksum algorithm: {$algorithm}");
         }
 
-        return $value;
+        $this->initiate('w');
+        $this->truncate(0);
+        $this->writeBinary($content);
+        $this->flush();
+
+        if ($this->atomicWriteEnabled) {
+            $this->close();
+        } elseif ($this->isRemoteTarget()) {
+            $this->syncWorkingCopyBack();
+        }
+
+        $fileHash = $this->isRemoteTarget()
+            ? FlysystemHelper::checksum($this->filename, $algorithm)
+            : hash_file($algorithm, $this->filename);
+        if (!is_string($fileHash) || !hash_equals(hash($algorithm, $content), $fileHash)) {
+            throw new FileAccessException("Checksum verification failed for {$this->filename}.");
+        }
+
+        return $this;
     }
 
     /**
-     * @param list<mixed> $params
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
      */
-    private function optionalParamValue(array $params, int $index, mixed $default): mixed
+    public function writeBinary(string $data): int
     {
-        return $params[$index] ?? $default;
+        return $this->performWrite('binary', fn(): int|false => $this->writeBinaryData($data));
     }
 
     /**
-     * @param list<mixed> $params
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
      */
-    private function optionalStringParam(array $params, int $index, string $default): string
+    public function writeCharacters(string $characters): int
     {
-        $value = $this->optionalParamValue($params, $index, $default);
-        if (!is_string($value)) {
-            throw new FileAccessException("Expected string parameter at index {$index}.");
-        }
-
-        return $value;
+        return $this->performWrite('characters', fn(): int|false => $this->writeBinaryData($characters));
     }
 
     /**
-     * @param list<mixed> $params
-     * @return array<int|string, mixed>
+     * @param list<string|int|float|bool|null> $row
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
      */
-    private function requireArrayParam(array $params, int $index, string $type): array
+    public function writeCsv(array $row, string $separator = ',', string $enclosure = '"', string $escape = '\\'): int
     {
-        $value = $params[$index] ?? null;
-        if (!is_array($value)) {
-            throw new FileAccessException("Write type '{$type}' expects array parameter at index {$index}.");
-        }
-
-        return $value;
+        return $this->performWrite('csv', fn(): int|false => $this->writeCsvRow($row, $separator, $enclosure, $escape));
     }
 
     /**
-     * @param list<mixed> $params
-     * @return array<int, string|int|float|bool|null>
+     * @param list<string|int|float|bool|null> $data
+     * @param list<int> $widths
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
      */
-    private function requireCsvRowParam(array $params, int $index, string $type): array
+    public function writeFixedWidth(array $data, array $widths): int
     {
-        $value = $this->requireArrayParam($params, $index, $type);
-        $row = [];
-        foreach ($value as $column) {
-            if (!is_string($column) && !is_int($column) && !is_float($column) && !is_bool($column) && $column !== null) {
-                throw new FileAccessException("Write type '{$type}' expects scalar CSV values.");
-            }
-            if (is_float($column) && !is_finite($column)) {
-                throw new FileAccessException("Write type '{$type}' expects finite CSV values.");
-            }
-
-            $row[] = $column;
+        if ($widths === [] || array_any($widths, static fn(int $width): bool => $width < 1)) {
+            throw new FileAccessException('Fixed-width definitions must be positive integers.');
         }
 
-        return $row;
+        return $this->performWrite('fixed-width', fn(): int|false => $this->writeFixedWidthData($data, $widths));
     }
 
-    private function requireFileHandle(): SplFileObject
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
+    public function writeJson(mixed $data, bool $prettyPrint = false): int
     {
-        if (!$this->file instanceof SplFileObject) {
+        return $this->performWrite('json', fn(): int|false => $this->writeJsonEncodedLine($data, $prettyPrint));
+    }
+
+    /**
+     * @param array<int|string, mixed> $data
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
+    public function writeJsonArray(array $data, bool $prettyPrint = false): int
+    {
+        return $this->performWrite('json-array', fn(): int|false => $this->writeJsonEncodedLine($data, $prettyPrint));
+    }
+
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
+    public function writeLine(string $content): int
+    {
+        return $this->performWrite('line', fn(): int|false => $this->writeLineData($content));
+    }
+
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
+    public function writeMatchingLine(string $content, string $pattern): int
+    {
+        return $this->performWrite('matching-line', fn(): int|false => $this->writeMatchingLineData($content, $pattern));
+    }
+
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
+    public function writeSerialized(mixed $data): int
+    {
+        return $this->performWrite('serialized', fn(): int|false => $this->writeSerializedData($data));
+    }
+
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\MissingExtensionException
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
+    public function writeXml(SimpleXMLElement $element): int
+    {
+        if (!extension_loaded('simplexml')) {
+            throw new MissingExtensionException('XML writing requires ext-simplexml.');
+        }
+
+        return $this->performWrite('xml', fn(): int|false => $this->writeXmlData($element));
+    }
+
+    /**
+     * @param callable(): (int|false) $write
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
+    private function performWrite(string $type, callable $write): int
+    {
+        $this->initiate($this->append ? 'a' : 'w');
+        $written = $write();
+        if ($written === false) {
+            throw new FileAccessException("Unable to perform {$type} write for {$this->filename}.");
+        }
+        $this->writeInitialized = true;
+        $this->trackWriteType($type);
+
+        return $written;
+    }
+
+    /**
+     * @return resource
+     * @throws FileAccessException
+     */
+    private function requireFileHandle()
+    {
+        if (!is_resource($this->file)) {
             throw new FileAccessException("Cannot write to file: {$this->filename}");
         }
 
         return $this->file;
-    }
-
-    /**
-     * @param list<mixed> $params
-     * @return array<int, string|int|float|bool|null>
-     */
-    private function requireFixedWidthDataParam(array $params, int $index, string $type): array
-    {
-        return $this->requireCsvRowParam($params, $index, $type);
-    }
-
-    /**
-     * @param list<mixed> $params
-     */
-    private function requireStringParam(array $params, int $index, string $type): string
-    {
-        $value = $params[$index] ?? null;
-        if (!is_string($value)) {
-            throw new FileAccessException("Write type '{$type}' expects string parameter at index {$index}.");
-        }
-
-        return $value;
-    }
-
-    /**
-     * @param list<mixed> $params
-     * @return array<int, int>
-     */
-    private function requireWidthsParam(array $params, int $index, string $type): array
-    {
-        $value = $this->requireArrayParam($params, $index, $type);
-        $widths = [];
-        foreach ($value as $width) {
-            if (!is_int($width)) {
-                throw new FileAccessException("Write type '{$type}' expects integer widths.");
-            }
-
-            $widths[] = $width;
-        }
-
-        return $widths;
-    }
-
-    /**
-     * @param list<mixed> $params
-     */
-    private function requireXmlParam(array $params, int $index, string $type): SimpleXMLElement
-    {
-        $value = $params[$index] ?? null;
-        if (!$value instanceof SimpleXMLElement) {
-            throw new FileAccessException("Write type '{$type}' expects SimpleXMLElement at index {$index}.");
-        }
-
-        return $value;
     }
 
     /**
@@ -163,29 +191,16 @@ trait SafeFileWriterWriteConcern
      * The write count is incremented after writing the data.
      *
      * @param string $data The binary data to write.
+     *
      * @return int|false The number of bytes written, or false on failure.
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
      */
     private function writeBinaryData(string $data): int|false
     {
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fwrite($data);
-    }
-
-    /**
-     * Writes a single character to the file.
-     *
-     * This function takes a single character and writes it to the file.
-     * The write count is incremented after writing the data.
-     *
-     * @param string $char The character to write to the file.
-     * @return int|false The number of bytes written, or false on failure.
-     */
-    private function writeCharacterData(string $char): int|false
-    {
-        $this->writeCount++;
-
-        return $this->requireFileHandle()->fwrite($char);
+        return fwrite($this->requireFileHandle(), $data);
     }
 
     /**
@@ -199,7 +214,10 @@ trait SafeFileWriterWriteConcern
      * @param string $separator The character used to separate fields. Defaults to ','.
      * @param string $enclosure The character used to enclose fields. Defaults to '"'.
      * @param string $escape The character used to escape special characters. Defaults to '\\'.
+     *
      * @return int|false The number of bytes written, or false on failure.
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
      */
     private function writeCsvRow(
         array $row,
@@ -209,7 +227,7 @@ trait SafeFileWriterWriteConcern
     ): int|false {
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fputcsv($row, $separator, $enclosure, $escape);
+        return fputcsv($this->requireFileHandle(), $row, $separator, $enclosure, $escape);
     }
 
     /**
@@ -239,23 +257,10 @@ trait SafeFileWriterWriteConcern
         }
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fwrite($line . PHP_EOL);
+        return fwrite($this->requireFileHandle(), $line . PHP_EOL);
     }
 
-    /**
-     * Writes a JSON array to the file.
-     *
-     * @param array<int|string, mixed> $data The array of data to write.
-     * @param bool $prettyPrint If true, the JSON will be formatted with
-     *                          indentation and whitespace for readability. Defaults to false.
-     * @return int|false The number of bytes written, or false on failure.
-     * @throws FileAccessException If the JSON encoding fails.
-     */
-    private function writeJsonArrayData(array $data, bool $prettyPrint = false): int|false
-    {
-        return $this->writeJsonEncodedLine($data, $prettyPrint);
-    }
-
+    /** @throws FileAccessException */
     private function writeJsonEncodedLine(mixed $data, bool $prettyPrint): int|false
     {
         $jsonOptions = JSON_THROW_ON_ERROR | ($prettyPrint ? JSON_PRETTY_PRINT : 0);
@@ -267,23 +272,7 @@ trait SafeFileWriterWriteConcern
         }
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fwrite($jsonData . PHP_EOL);
-    }
-
-    /**
-     * Writes JSON data to the file.
-     *
-     * This function encodes the provided data as JSON and writes it to the file.
-     * Optionally, it can format the JSON with indentation and whitespace for readability.
-     *
-     * @param mixed $data The data to encode as JSON and write.
-     * @param bool $prettyPrint If true, the JSON will be formatted for readability. Defaults to false.
-     * @return int|false The number of bytes written, or false on failure.
-     * @throws FileAccessException If JSON encoding fails.
-     */
-    private function writeJsonLineData(mixed $data, bool $prettyPrint = false): int|false
-    {
-        return $this->writeJsonEncodedLine($data, $prettyPrint);
+        return fwrite($this->requireFileHandle(), $jsonData . PHP_EOL);
     }
 
     /**
@@ -294,13 +283,16 @@ trait SafeFileWriterWriteConcern
      * The write count is incremented after writing the data.
      *
      * @param string $content The content to write to the file.
+     *
      * @return int|false The number of bytes written, or false on failure.
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
      */
     private function writeLineData(string $content): int|false
     {
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fwrite($content . PHP_EOL);
+        return fwrite($this->requireFileHandle(), $content . PHP_EOL);
     }
 
     /**
@@ -313,9 +305,13 @@ trait SafeFileWriterWriteConcern
      * @param string $content The content to be checked and potentially written.
      * @param string $pattern The regex pattern to match against the content.
      * @return int|false The number of bytes written, or false on failure.
+     * @throws FileAccessException
      */
     private function writeMatchingLineData(string $content, string $pattern): int|false
     {
+        if ($pattern === '') {
+            throw new FileAccessException('Invalid regular-expression pattern.');
+        }
         set_error_handler(static fn(): bool => true);
 
         try {
@@ -329,7 +325,7 @@ trait SafeFileWriterWriteConcern
         if ($matched === 1) {
             $this->writeCount++;
 
-            return $this->requireFileHandle()->fwrite($content . PHP_EOL);
+            return fwrite($this->requireFileHandle(), $content . PHP_EOL);
         }
 
         return 0;
@@ -344,6 +340,7 @@ trait SafeFileWriterWriteConcern
      *
      * @param mixed $data The data to serialize and write.
      * @return int|false The number of bytes written, or false on failure.
+     * @throws FileAccessException
      */
     private function writeSerializedData(mixed $data): int|false
     {
@@ -357,7 +354,7 @@ trait SafeFileWriterWriteConcern
 
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fwrite($serializedData . PHP_EOL);
+        return fwrite($this->requireFileHandle(), $serializedData . PHP_EOL);
     }
 
     /**
@@ -368,6 +365,7 @@ trait SafeFileWriterWriteConcern
      *
      * @param SimpleXMLElement $element The XML element to write.
      * @return int|false The number of bytes written, or false on failure.
+     * @throws FileAccessException
      */
     private function writeXmlData(SimpleXMLElement $element): int|false
     {
@@ -377,6 +375,6 @@ trait SafeFileWriterWriteConcern
         }
         $this->writeCount++;
 
-        return $this->requireFileHandle()->fwrite($xml . PHP_EOL);
+        return fwrite($this->requireFileHandle(), $xml . PHP_EOL);
     }
 }

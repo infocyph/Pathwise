@@ -7,6 +7,7 @@ namespace Infocyph\Pathwise\Utils;
 use Infocyph\Pathwise\Utils\Ownership\OwnershipResolverFactory;
 use Infocyph\Pathwise\Utils\Ownership\OwnershipResolverInterface;
 
+/** @api */
 class MetadataHelper
 {
     private static ?OwnershipResolverInterface $ownershipResolver = null;
@@ -22,7 +23,12 @@ class MetadataHelper
      *
      * @param string $path The path to the file or directory to retrieve metadata for.
      * @param bool $humanReadableSize Optional. If true, returns the file size in a human-readable format.
+     *
      * @return array<string, mixed>|null An associative array containing metadata information, or null if the path does not exist.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function getAllMetadata(string $path, bool $humanReadableSize = false): ?array
     {
@@ -59,8 +65,13 @@ class MetadataHelper
      * @param string $algorithm The algorithm to use to compute the checksum.
      *                          Supported algorithms are those that are listed in the return value
      *                          of the hash_algos() function.
+     *
      * @return string|null The checksum of the file, or null if the path is not
      *                     a file or if the algorithm is not supported.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function getChecksum(string $path, string $algorithm = 'sha256'): ?string
     {
@@ -78,7 +89,12 @@ class MetadataHelper
      * Directories are skipped. If the directory does not exist, this method returns null.
      *
      * @param string $directory The path to the directory to calculate the size for.
+     *
      * @return int|null The total size of all files in the directory in bytes, or null if the directory does not exist.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function getDirectorySize(string $directory): ?int
     {
@@ -112,8 +128,13 @@ class MetadataHelper
      * @param string $directory The path to the directory to count files in.
      * @param bool $recursive If true (default), recursively traverse the
      *                        directory. If false, only count files in the top-level directory.
+     *
      * @return int|null The number of files in the directory, or null if the
      *                  directory does not exist.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function getFileCount(string $directory, bool $recursive = true): ?int
     {
@@ -138,7 +159,12 @@ class MetadataHelper
      * its extension. If the path is not a file, it returns null.
      *
      * @param string $path The path to the file for which to retrieve the extension.
+     *
      * @return string|null The file extension of the specified path, or null if the path is not a file.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function getFileExtension(string $path): ?string
     {
@@ -153,7 +179,12 @@ class MetadataHelper
      *
      * @param string $path The path to the file whose size is to be determined.
      * @param bool $humanReadable Optional. If true, returns the file size in a human-readable format.
+     *
      * @return string|int|null The size of the file in bytes, or as a formatted string if humanReadable is true, or null if the path is not a file.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function getFileSize(string $path, bool $humanReadable = false): string|int|null
     {
@@ -174,7 +205,12 @@ class MetadataHelper
      * 'Y-m-d H:i:s'. If the file does not exist, returns null.
      *
      * @param string $path The path to the file to retrieve timestamps for.
+     *
      * @return array{created: string|null, modified: string, accessed: string|null}|null
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function getHumanReadableTimestamps(string $path): ?array
     {
@@ -213,18 +249,24 @@ class MetadataHelper
      * is returned.
      *
      * @param string $path The path to the file to retrieve the MIME type for.
+     *
      * @return string|null The MIME type of the file, or null if the path does not
      *                     point to a file or metadata cannot be determined.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function getMimeType(string $path): ?string
     {
-        if (!FlysystemHelper::fileExists($path)) {
+        [$filesystem, $location] = FlysystemHelper::resolve($path);
+        if (!$filesystem->fileExists($location)) {
             return null;
         }
 
         try {
-            $mime = FlysystemHelper::mimeType($path);
-            if (is_string($mime) && $mime !== '') {
+            $mime = $filesystem->mimeType($location);
+            if ($mime !== '') {
                 return $mime;
             }
         } catch (\Throwable) {
@@ -265,8 +307,13 @@ class MetadataHelper
      * This function checks if the provided path is a file, directory, or symbolic link.
      *
      * @param string $path The path to check.
+     *
      * @return string|null Returns 'file' if the path is a file, 'directory' if it's a directory,
      *                     'link' if it's a symbolic link, or null if none of these.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function getPathType(string $path): ?string
     {
@@ -313,8 +360,13 @@ class MetadataHelper
      *
      * @param string $path The path to the file or directory to retrieve
      *                     timestamps for.
+     *
      * @return array{created: int|null, modified: int, accessed: int|null}|null The timestamps, or null if the file or directory does
      *                                                                          not exist.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function getTimestamps(string $path): ?array
     {
@@ -394,9 +446,9 @@ class MetadataHelper
     {
         $units = ['B', 'KB', 'MB', 'GB', 'TB'];
         $power = $size > 0 ? (int) floor(log($size, 1024)) : 0;
-        $power = min($power, count($units) - 1);
+        $power = max(0, min($power, count($units) - 1));
 
-        return number_format($size / (1024 ** $power), 2) . ' ' . $units[$power];
+        return number_format((float) $size / (float) (1024 ** $power), 2) . ' ' . $units[$power];
     }
 
     private static function getOwnershipResolver(): OwnershipResolverInterface

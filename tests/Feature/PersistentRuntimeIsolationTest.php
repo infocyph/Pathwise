@@ -2,6 +2,15 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Pathwise\Tests\Feature;
+
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use ReflectionClass;
+use ReflectionProperty;
+use RuntimeException;
+use SplFileInfo;
 use Infocyph\Pathwise\Security\LocalPathContainment;
 use Infocyph\Pathwise\StreamHandler\MalwareScanMode;
 use Infocyph\Pathwise\StreamHandler\MalwareScannerInterface;
@@ -36,6 +45,10 @@ afterEach(function (): void {
         RecursiveIteratorIterator::CHILD_FIRST,
     );
     foreach ($iterator as $item) {
+        if (!$item instanceof SplFileInfo) {
+            throw new RuntimeException('Unexpected filesystem iterator entry.');
+        }
+
         if ($item->isLink() || $item->isFile()) {
             unlink($item->getPathname());
         } else {
@@ -53,10 +66,11 @@ test('high-cardinality normalization does not retain request paths in static sta
 
     expect($staticProperties)->toBe([]);
 
-    $last = '';
-    for ($index = 0; $index < 10_000; $index++) {
+    $index = 0;
+    do {
         $last = PathHelper::normalize("tenant/{$index}/../object-{$index}/file.txt");
-    }
+        $index++;
+    } while ($index < 10_000);
 
     expect($last)->toContain('object-9999')
         ->not->toContain('..');
@@ -74,6 +88,7 @@ test('interleaved upload processors keep roots policies and scanners isolated', 
     $strict->setExtensionPolicy(['txt']);
     $strict->setValidationSettings([], 1_048_576);
     $strict->setMalwareScanner(new class implements MalwareScannerInterface {
+        #[\Override]
         public function scan(MalwareScanRequest $request): MalwareScanVerdict
         {
             return is_file($request->localPath)
@@ -102,8 +117,8 @@ test('interleaved upload processors keep roots policies and scanners isolated', 
         ->and($standard->getInfo()['maxChunkSize'])->toBe(0)
         ->and($strict->getInfo()['malwareScanStatus'])->toBe('required_ready')
         ->and($standard->getInfo()['malwareScanStatus'])->toBe('unconfigured')
-        ->and(array_values(array_diff(scandir($this->tempA) ?: [], ['.', '..'])))->toBe([])
-        ->and(array_values(array_diff(scandir($this->tempB) ?: [], ['.', '..'])))->toBe([]);
+        ->and(array_values(array_diff(($entries = scandir($this->tempA)) === false ? [] : $entries, ['.', '..'])))->toBe([])
+        ->and(array_values(array_diff(($entries = scandir($this->tempB)) === false ? [] : $entries, ['.', '..'])))->toBe([]);
 
     if (PHP_OS_FAMILY !== 'Windows') {
         $permissions = fileperms($publishedA);

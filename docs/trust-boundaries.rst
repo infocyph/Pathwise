@@ -224,11 +224,13 @@ defense in depth.
 Local and Remote Guarantees
 ---------------------------
 
-Local publication can use atomic rename when filesystem conditions permit; a
-cross-device local publish copies to an exclusive destination-side temporary
-file and renames only after verification. Remote adapters use temporary-object
-and move semantics when provided, but Pathwise does not claim POSIX atomicity,
-inode identity, symlink rules or Unix permissions for object storage.
+Direct-local upload publication requires atomic hard-link creation without
+replacement; cross-device uploads copy to an exclusive destination-side stage
+before linking. Filesystems without that capability fail closed. Other explicit
+local replacement operations, such as atomic writer updates, use rename.
+Remote adapters use temporary-object and move semantics when provided, but
+Pathwise does not claim POSIX atomicity, inode identity, symlink rules or Unix
+permissions for object storage.
 
 See :doc:`upload-processing`, :doc:`malware-scanning`, :doc:`security`,
 :doc:`native-execution`, :doc:`performance-portability` and

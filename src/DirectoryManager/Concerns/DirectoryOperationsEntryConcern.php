@@ -64,6 +64,11 @@ trait DirectoryOperationsEntryConcern
         return PathHelper::join($basePath, $relativePath);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function ensureDirectoryExists(string $path): string
     {
         $path = PathHelper::normalize($path);
@@ -151,7 +156,13 @@ trait DirectoryOperationsEntryConcern
         return FlysystemHelper::isLocalPath($path);
     }
 
-    /** @return \Generator<int, StorageEntry> */
+    /**
+     * @return \Generator<int, StorageEntry>
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function listStorageEntries(string $path, bool $deep): \Generator
     {
         foreach (FlysystemHelper::listContentsListing($path, $deep) as $item) {
@@ -232,6 +243,10 @@ trait DirectoryOperationsEntryConcern
         return $normalizedPath;
     }
 
+    /**
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function storageLocation(string $directoryPath): string
     {
         [, $location] = FlysystemHelper::resolveDirectory($directoryPath);

@@ -28,6 +28,10 @@ afterEach(function () {
     );
 
     foreach ($iterator as $item) {
+        if (!$item instanceof SplFileInfo) {
+            throw new RuntimeException('Unexpected filesystem iterator entry.');
+        }
+
         $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
     }
 
@@ -160,6 +164,9 @@ test('it streams complete download content', function () {
     file_put_contents($path, 'streamed-content');
 
     $output = fopen('php://temp', 'rb+');
+    if (!is_resource($output)) {
+        throw new RuntimeException('Unable to open test stream.');
+    }
     $manifest = $this->downloadProcessor->streamDownload($path, $output);
     rewind($output);
     $downloaded = stream_get_contents($output);
@@ -175,6 +182,9 @@ test('it streams ranged download content', function () {
     file_put_contents($path, 'streamed-content');
 
     $output = fopen('php://temp', 'rb+');
+    if (!is_resource($output)) {
+        throw new RuntimeException('Unable to open test stream.');
+    }
     $manifest = $this->downloadProcessor->streamDownload($path, $output, null, 'bytes=9-15');
     rewind($output);
     $downloaded = stream_get_contents($output);
@@ -215,6 +225,9 @@ test('it prepares and streams downloads from a mounted filesystem path', functio
         $manifest = $this->downloadProcessor->prepareDownload($path, 'report.txt');
 
         $output = fopen('php://temp', 'rb+');
+        if (!is_resource($output)) {
+            throw new RuntimeException('Unable to open test stream.');
+        }
         $streamedManifest = $this->downloadProcessor->streamDownload($path, $output);
         rewind($output);
         $downloaded = stream_get_contents($output);
@@ -241,6 +254,9 @@ test('it supports relative download paths with a default filesystem', function (
 
     try {
         $output = fopen('php://temp', 'rb+');
+        if (!is_resource($output)) {
+            throw new RuntimeException('Unable to open test stream.');
+        }
         $manifest = $this->downloadProcessor->streamDownload($path, $output);
         rewind($output);
         $downloaded = stream_get_contents($output);
@@ -261,6 +277,9 @@ test('it models and streams an empty file without a fake byte range', function (
 
     $manifest = $this->downloadProcessor->prepareDownload($path);
     $output = fopen('php://temp', 'rb+');
+    if (!is_resource($output)) {
+        throw new RuntimeException('Unable to open test stream.');
+    }
     $result = $this->downloadProcessor->streamDownload($path, $output);
     fclose($output);
 
@@ -281,4 +300,19 @@ test('it blocks files below a hidden parent directory', function () {
 
     expect(fn () => $this->downloadProcessor->prepareDownload($path))
         ->toThrow(DownloadException::class, 'Hidden file downloads are blocked');
+});
+
+test('hidden download segments preserve dotfile policy without blocking ordinary dotted filenames', function (): void {
+    $processor = new DownloadProcessor();
+    $visible = $this->workingDir . DIRECTORY_SEPARATOR . 'report.final.txt';
+    file_put_contents($visible, 'visible');
+    expect($processor->prepareDownload($visible)->size)->toBe(7);
+
+    $hidden = $this->workingDir . DIRECTORY_SEPARATOR . '...hidden';
+    mkdir($hidden);
+    $file = $hidden . DIRECTORY_SEPARATOR . 'report.txt';
+    file_put_contents($file, 'hidden');
+
+    expect(fn () => $processor->prepareDownload($file))
+        ->toThrow(DownloadException::class, 'Hidden file downloads are blocked.');
 });

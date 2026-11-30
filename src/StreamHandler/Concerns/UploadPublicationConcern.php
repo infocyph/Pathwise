@@ -11,6 +11,10 @@ use Infocyph\Pathwise\Utils\PathHelper;
 
 trait UploadPublicationConcern
 {
+    /**
+     * @throws UploadException
+     * @throws \InvalidArgumentException
+     */
     private function assertLocalPublicationTarget(string $destination): string
     {
         $root = $this->storageDirectLocalPath($this->uploadDir);
@@ -30,6 +34,38 @@ trait UploadPublicationConcern
         return $target;
     }
 
+    /**
+     * @throws UploadException
+     */
+    private function assertPublicationStageIntegrity(string $source, string $temporary, int $sourceSize): void
+    {
+        if ($this->storageSize($temporary) !== $sourceSize || $this->storageSize($source) !== $sourceSize) {
+            throw new UploadException('Upload changed during controlled publication.');
+        }
+
+        $sourceChecksum = $this->publicationChecksum($source, $sourceSize);
+        $temporaryChecksum = $this->publicationChecksum($temporary, $sourceSize);
+        if (!hash_equals($sourceChecksum, $temporaryChecksum)) {
+            throw new UploadException('Upload changed during controlled publication.');
+        }
+    }
+
+    /**
+     * @throws UploadException
+     */
+    private function cleanupFailedUploadStage(string $path, \Throwable $failure): void
+    {
+        try {
+            $this->deleteIncomingFile($path);
+        } catch (\Throwable) {
+            throw new UploadException('Upload failed and owned staging cleanup also failed.', 0, $failure);
+        }
+    }
+
+    /**
+     * @throws UploadException
+     * @throws \InvalidArgumentException
+     */
     private function commitLocalPublication(
         string $source,
         string $destination,
@@ -47,28 +83,33 @@ trait UploadPublicationConcern
         }
 
         $target = $this->assertLocalPublicationTarget($destination);
-        if (file_exists($target) || is_link($target)) {
-            throw new UploadException('Upload publication target already exists.');
-        }
-        if (!$this->runSilently(static fn(): bool => rename($temporary, $target))) {
-            throw new UploadException('Unable to atomically publish destination-side upload staging file.');
-        }
-
-        $this->finalizeLocalPermissions($target);
-        $this->deleteIncomingFile($source);
-    }
-
-    private function copyLocalPublicationStage(string $source, string $temporary, int $sourceSize): void
-    {
-        $input = $this->storageReadStream($source);
-        $output = fopen($temporary, 'xb');
-        if (!is_resource($output)) {
-            fclose($input);
-
-            throw new UploadException('Unable to create destination-side upload staging file.');
+        $this->finalizeLocalPermissions($temporary);
+        if (!$this->tryPublishLocalStage($temporary, $target)) {
+            throw new UploadException('Unable to atomically publish destination-side upload staging file without replacement.');
         }
 
         try {
+            $this->deleteIncomingFile($source);
+        } catch (\Throwable $exception) {
+            throw new UploadException('Upload was published but source cleanup failed.', 0, $exception);
+        }
+    }
+
+    /**
+     * @throws UploadException
+     * @throws \RuntimeException
+     */
+    private function copyLocalPublicationStage(string $source, string $temporary, int $sourceSize, bool &$stageOwned): void
+    {
+        $input = $this->storageReadStream($source);
+        $output = null;
+
+        try {
+            $output = $this->runSilently(static fn() => fopen($temporary, 'xb'));
+            if (!is_resource($output)) {
+                throw new UploadException('Unable to create destination-side upload staging file.');
+            }
+            $stageOwned = true;
             if (!$this->runSilently(static fn(): bool => chmod($temporary, 0600))) {
                 throw new UploadException('Unable to secure destination-side upload staging file.');
             }
@@ -84,15 +125,20 @@ trait UploadPublicationConcern
             }
         } finally {
             fclose($input);
-            fclose($output);
+            if (is_resource($output)) {
+                fclose($output);
+            }
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function finalizeLocalPermissions(string $path): void
     {
         clearstatcache(true, $path);
         if (is_link($path) || !is_file($path)) {
-            throw new UploadException('Published upload is not a regular file.');
+            throw new UploadException('Upload publication stage is not a regular file.');
         }
 
         $mode = $this->publishedFileMode();
@@ -101,6 +147,13 @@ trait UploadPublicationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \League\Flysystem\UnableToMoveFile
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function moveStoragePath(string $source, string $destination): void
     {
         $sourceResolution = $this->storageResolution($source);
@@ -121,15 +174,35 @@ trait UploadPublicationConcern
         $sourceResolution[0]->move($sourceResolution[1], $destinationResolution[1]);
     }
 
-    private function publicationChecksum(string $path): ?string
+    /**
+     * @throws UploadException
+     */
+    private function publicationChecksum(string $path, int $expectedSize): string
     {
         try {
-            return $this->storageChecksum($path, 'sha256');
-        } catch (\Throwable) {
-            return null;
+            $stream = $this->storageReadStream($path);
+
+            try {
+                $hash = hash_init('sha256');
+                $limit = $expectedSize === PHP_INT_MAX ? -1 : $expectedSize + 1;
+                if (hash_update_stream($hash, $stream, $limit) !== $expectedSize || !feof($stream)) {
+                    throw new UploadException('Unable to verify complete upload publication content.');
+                }
+
+                return hash_final($hash);
+            } finally {
+                fclose($stream);
+            }
+        } catch (UploadException $exception) {
+            throw $exception;
+        } catch (\Throwable $exception) {
+            throw new UploadException('Unable to verify upload publication content.', 0, $exception);
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function publishAdapterUpload(string $source, string $destination): void
     {
         $temporary = $destination . '.pathwise-upload-' . bin2hex(random_bytes(16)) . '.tmp';
@@ -139,40 +212,50 @@ trait UploadPublicationConcern
             if ($this->storageFileExists($destination) || $this->storageFileExists($temporary)) {
                 throw new UploadException('Upload publication target already exists.');
             }
+        } catch (UploadException $exception) {
+            throw $exception;
+        } catch (\Throwable $exception) {
+            throw new UploadException('Failed to check upload publication targets.', 0, $exception);
+        }
 
+        try {
             $this->storageCopy($source, $temporary);
-            if ($this->storageSize($temporary) !== $sourceSize || $this->storageSize($source) !== $sourceSize) {
-                throw new UploadException('Upload changed during controlled publication.');
-            }
+        } catch (\Throwable $exception) {
+            throw new UploadException('Upload staging outcome is uncertain; reconcile the stage before retrying.', 0, $exception);
+        }
 
-            $sourceChecksum = $this->publicationChecksum($source);
-            $temporaryChecksum = $this->publicationChecksum($temporary);
-            if (
-                is_string($sourceChecksum)
-                && is_string($temporaryChecksum)
-                && !hash_equals($sourceChecksum, $temporaryChecksum)
-            ) {
-                throw new UploadException('Upload changed during controlled publication.');
-            }
+        try {
+            $this->assertPublicationStageIntegrity($source, $temporary, $sourceSize);
             if ($this->storageFileExists($destination)) {
                 throw new UploadException('Upload publication target already exists.');
             }
-
-            $this->moveStoragePath($temporary, $destination);
-            $this->deleteIncomingFile($source);
         } catch (\Throwable $exception) {
-            if ($this->storageFileExists($temporary)) {
-                $this->storageDelete($temporary);
-            }
-
+            $this->cleanupFailedUploadStage($temporary, $exception);
             if ($exception instanceof UploadException) {
                 throw $exception;
             }
 
-            throw new UploadException('Failed to publish incoming file.', 0, $exception);
+            throw new UploadException('Failed to verify incoming file for publication.', 0, $exception);
+        }
+
+        try {
+            $this->moveStoragePath($temporary, $destination);
+        } catch (\Throwable $exception) {
+            throw new UploadException('Upload publication outcome is uncertain; reconcile the destination before retrying.', 0, $exception);
+        }
+
+        try {
+            $this->deleteIncomingFile($source);
+        } catch (\Throwable $exception) {
+            throw new UploadException('Upload was published but source cleanup failed.', 0, $exception);
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \InvalidArgumentException
+     * @throws \RuntimeException
+     */
     private function publishIncomingFile(string $source, string $destination): void
     {
         $directDestination = $this->storageDirectLocalPath($destination);
@@ -186,6 +269,10 @@ trait UploadPublicationConcern
         $this->publishAdapterUpload($source, $destination);
     }
 
+    /**
+     * @throws UploadException
+     * @throws \RuntimeException|\InvalidArgumentException
+     */
     private function publishLocalUpload(string $source, string $destination): void
     {
         $target = $this->assertLocalPublicationTarget($destination);
@@ -198,26 +285,32 @@ trait UploadPublicationConcern
             $directSource !== null
             && is_file($directSource)
             && !is_link($directSource)
-            && $this->runSilently(static fn(): bool => rename($directSource, $target))
         ) {
-            $this->finalizeLocalPermissions($target);
-
-            return;
+            $this->finalizeLocalPermissions($directSource);
+            if ($this->tryPublishLocalStage($directSource, $target)) {
+                return;
+            }
         }
 
         $sourceSize = $this->storageSize($source);
         $temporary = PathHelper::join(dirname($target), '.pathwise-upload-' . bin2hex(random_bytes(16)) . '.tmp');
 
+        $stageOwned = false;
+
         try {
-            $this->copyLocalPublicationStage($source, $temporary, $sourceSize);
+            $this->copyLocalPublicationStage($source, $temporary, $sourceSize, $stageOwned);
             $this->commitLocalPublication($source, $destination, $temporary, $sourceSize);
         } finally {
-            if (is_file($temporary) || is_link($temporary)) {
+            if ($stageOwned && (is_file($temporary) || is_link($temporary))) {
                 $this->runSilently(static fn(): bool => unlink($temporary));
             }
         }
     }
 
+    /**
+     * @throws UploadException
+     * @throws \InvalidArgumentException
+     */
     private function securePublishedDirectory(string $path): void
     {
         $mode = $this->publishedDirectoryMode();
@@ -241,6 +334,10 @@ trait UploadPublicationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     * @throws \InvalidArgumentException
+     */
     private function secureUploadStagingDirectory(string $path): void
     {
         if (!$this->isStrictUntrustedProfile()) {
@@ -253,6 +350,10 @@ trait UploadPublicationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     * @throws \InvalidArgumentException
+     */
     private function secureUploadStagingFile(string $path): void
     {
         if (!$this->isStrictUntrustedProfile()) {
@@ -263,5 +364,25 @@ trait UploadPublicationConcern
         if ($directPath !== null && !$this->runSilently(static fn(): bool => chmod($directPath, 0600))) {
             throw new UploadException('Unable to secure upload staging file.');
         }
+    }
+
+    /**
+     * @throws UploadException
+     */
+    private function tryPublishLocalStage(string $stage, string $target): bool
+    {
+        if (!$this->runSilently(static fn(): bool => link($stage, $target))) {
+            clearstatcache(true, $target);
+            if (file_exists($target) || is_link($target)) {
+                throw new UploadException('Upload publication target already exists.');
+            }
+
+            return false;
+        }
+        if (!$this->runSilently(static fn(): bool => unlink($stage))) {
+            throw new UploadException('Upload was published but source cleanup failed.');
+        }
+
+        return true;
     }
 }

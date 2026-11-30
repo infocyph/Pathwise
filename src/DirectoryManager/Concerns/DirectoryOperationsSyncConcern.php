@@ -23,6 +23,12 @@ trait DirectoryOperationsSyncConcern
         $this->runSilently(static fn(): bool => chmod($path, $permissions));
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function assertSourceDirectoryExists(): void
     {
         if (!FlysystemHelper::directoryExists($this->path)) {
@@ -30,6 +36,12 @@ trait DirectoryOperationsSyncConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function assertZipSourceExists(string $source): void
     {
         if (!FlysystemHelper::fileExists($source)) {
@@ -37,6 +49,10 @@ trait DirectoryOperationsSyncConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\NativeExecutionException
+     * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException
+     */
     private function attemptNativeCopy(string $destination, ?callable $progress): bool
     {
         if ($this->executionStrategy === ExecutionStrategy::NATIVE) {
@@ -78,6 +94,11 @@ trait DirectoryOperationsSyncConcern
             && $this->isLocalPath($destination);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function checksumsMatch(string $sourcePath, string $targetPath): bool
     {
         $sourceHash = FlysystemHelper::checksum($sourcePath, 'sha256');
@@ -93,6 +114,11 @@ trait DirectoryOperationsSyncConcern
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function copyIfSyncRequired(
         string $sourcePath,
         string $targetPath,
@@ -125,6 +151,10 @@ trait DirectoryOperationsSyncConcern
     /**
      * @param array<string, string> $sourceEntries
      * @param array<string, list<string>> $report
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private function deleteSyncOrphans(string $destination, array $sourceEntries, array &$report): void
     {
@@ -234,12 +264,12 @@ trait DirectoryOperationsSyncConcern
         return is_dir($parent) || FlysystemHelper::directoryExists($parent);
     }
 
-    private function runSilently(callable $operation): mixed
+    private function runSilently(callable $operation): void
     {
         set_error_handler(static fn(): bool => true);
 
         try {
-            return $operation();
+            $operation();
         } finally {
             restore_error_handler();
         }
@@ -249,6 +279,10 @@ trait DirectoryOperationsSyncConcern
      * @param StorageEntry $item
      * @param array<string, string> $sourceEntries
      * @param array<string, list<string>> $report
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private function syncOneItem(
         string $destination,

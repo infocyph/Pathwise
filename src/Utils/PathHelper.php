@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Infocyph\Pathwise\Utils;
 
+/** @api */
 class PathHelper
 {
     /**
@@ -36,7 +37,12 @@ class PathHelper
      *
      * @param string $path The path to the directory to create.
      * @param int $permissions The permissions to set for the directory.
+     *
      * @return bool True if the directory was successfully created, false otherwise.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function createDirectory(string $path, int $permissions = 0755): bool
     {
@@ -150,8 +156,13 @@ class PathHelper
      * This function checks if the provided path is a file, directory, or symbolic link.
      *
      * @param string $path The path to check.
+     *
      * @return string|null Returns 'file' if the path is a file, 'directory' if it's a directory,
      *                     'link' if it's a symbolic link, or null if none of these.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function getPathType(string $path): ?string
     {
@@ -246,6 +257,7 @@ class PathHelper
      *
      * @param string ...$segments The segments to join.
      * @return string The joined path.
+     * @psalm-taint-specialize
      */
     public static function join(string ...$segments): string
     {
@@ -277,10 +289,27 @@ class PathHelper
      *
      * @param string $path The path to normalize.
      * @return string The normalized path.
+     * @psalm-taint-specialize
      */
     public static function normalize(string $path): string
     {
-        return self::normalizeUncached($path);
+        if ($path === '') {
+            return '';
+        }
+
+        if (DIRECTORY_SEPARATOR === '/' && str_starts_with($path, '/') && preg_match('~\\\\|//|/\.{1,2}(?:/|$)|/$~D', $path) === 0) {
+            return $path;
+        }
+
+        if (self::hasScheme($path)) {
+            return self::normalizeSchemePath($path);
+        }
+
+        $path = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path);
+        [$prefix, $relativePath] = self::extractPathPrefix($path);
+        $stack = self::normalizePathParts($relativePath, $prefix !== '');
+
+        return $prefix . implode(DIRECTORY_SEPARATOR, $stack);
     }
 
     /**
@@ -289,6 +318,10 @@ class PathHelper
      * @param string $path The path to check.
      *
      * @return bool True if the path exists, false otherwise.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function pathExists(string $path): bool
     {
@@ -304,15 +337,17 @@ class PathHelper
      *
      * @param string $from The path to get the relative path from.
      * @param string $to The path to get the relative path to.
+     *
      * @return string The relative path from the given from path to the given to path.
      *
      * @example
      * PathHelper::relativePath('/var/www/html', '/var/www/html/js/app.js');
      * // returns 'js/app.js'
-     *
      * @example
      * PathHelper::relativePath('/var/www/html', '/var/www/assets/css/style.css');
      * // returns '../assets/css/style.css'
+     *
+     * @throws \InvalidArgumentException
      */
     public static function relativePath(string $from, string $to): string
     {
@@ -334,12 +369,19 @@ class PathHelper
         return str_repeat('..' . DIRECTORY_SEPARATOR, count($from)) . implode(DIRECTORY_SEPARATOR, $to);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function sanitizeFilename(string $filename): string
     {
         return self::sanitizeSegment($filename);
     }
 
-    /** Sanitize one filename or path segment without rewriting a full path. */
+    /**
+     * Sanitize one filename or path segment without rewriting a full path.
+     *
+     * @throws \InvalidArgumentException
+     */
     public static function sanitizeSegment(string $segment): string
     {
         if (str_contains($segment, '/') || str_contains($segment, '\\')) {
@@ -371,6 +413,9 @@ class PathHelper
         return self::normalize(self::join($base, $path));
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function assertCompatibleRelativePathRoots(string $from, string $to): void
     {
         if (self::isAbsolute($from) !== self::isAbsolute($to)) {
@@ -398,19 +443,6 @@ class PathHelper
         }
     }
 
-    /**
-     * @param list<string> $stack
-     */
-    private static function buildNormalizedPath(string $prefix, array $stack): string
-    {
-        $normalized = $prefix . implode(DIRECTORY_SEPARATOR, $stack);
-        if ($normalized === '' && $prefix !== '') {
-            return $prefix;
-        }
-
-        return $normalized;
-    }
-
     private static function deletePath(string $path, bool $directory): bool
     {
         $isLocalPath = !self::hasScheme($path) && ($directory ? is_dir($path) : is_file($path));
@@ -432,6 +464,7 @@ class PathHelper
 
     /**
      * @return array{string, string}
+     * @psalm-taint-specialize
      */
     private static function extractPathPrefix(string $path): array
     {
@@ -446,6 +479,7 @@ class PathHelper
         return ['', $path];
     }
 
+    /** @psalm-taint-specialize */
     private static function joinSchemeSegment(string $path, string $segment): string
     {
         if (preg_match('/^([a-zA-Z0-9._-]+):\/\/(.*)$/', $path, $matches) !== 1) {
@@ -466,6 +500,7 @@ class PathHelper
 
     /**
      * @return list<string>
+     * @psalm-taint-specialize
      */
     private static function normalizePathParts(string $path, bool $hasAbsolutePrefix): array
     {
@@ -497,6 +532,7 @@ class PathHelper
         return $stack;
     }
 
+    /** @psalm-taint-specialize */
     private static function normalizeSchemePath(string $path): string
     {
         if (preg_match('/^([a-zA-Z0-9._-]+):\/\/(.*)$/', $path, $matches) !== 1) {
@@ -507,33 +543,11 @@ class PathHelper
         $location = str_replace('\\', '/', $matches[2]);
         $leadingSlash = str_starts_with($location, '/');
 
-        $parts = preg_split('/\/+/', trim($location, '/'), -1, PREG_SPLIT_NO_EMPTY);
-        if (!is_array($parts)) {
-            return $scheme . '://';
-        }
-
         $normalized = implode('/', self::normalizePathParts($location, true));
         if ($leadingSlash && $normalized !== '') {
             $normalized = '/' . $normalized;
         }
 
         return $scheme . '://' . $normalized;
-    }
-
-    private static function normalizeUncached(string $path): string
-    {
-        if ($path === '') {
-            return '';
-        }
-
-        if (self::hasScheme($path)) {
-            return self::normalizeSchemePath($path);
-        }
-
-        $path = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path);
-        [$prefix, $relativePath] = self::extractPathPrefix($path);
-        $stack = self::normalizePathParts($relativePath, $prefix !== '');
-
-        return self::buildNormalizedPath($prefix, $stack);
     }
 }

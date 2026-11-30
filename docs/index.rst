@@ -14,6 +14,7 @@ retention, indexing, policy enforcement, and bounded native execution.
    installation
    capabilities
    quickstart
+   migration-4.3
    migration-4.0
    release-4.0
 

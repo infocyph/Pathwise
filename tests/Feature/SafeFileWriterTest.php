@@ -23,7 +23,12 @@ afterEach(function () {
     }
 
     if (is_dir($this->mountRoot)) {
-        foreach (glob($this->mountRoot . DIRECTORY_SEPARATOR . '*') as $item) {
+        $entries = glob($this->mountRoot . DIRECTORY_SEPARATOR . '*');
+        if ($entries === false) {
+            throw new RuntimeException('Unable to list test fixture.');
+        }
+
+        foreach ($entries as $item) {
             if (is_file($item)) {
                 unlink($item);
             }
@@ -47,6 +52,9 @@ test('it appends lines to the file', function () {
     $writer->writeLine('World');
 
     $fileContent = file_get_contents($this->tempFilePath);
+    if ($fileContent === false) {
+        throw new RuntimeException('Unable to read test fixture.');
+    }
     $normalizedContent = str_replace(["\r\n", "\r"], "\n", $fileContent);
 
     expect($normalizedContent)
@@ -75,6 +83,9 @@ test('it writes JSON data with pretty print', function () {
     $writer->writeJson(['key' => 'value'], true);
 
     $fileContent = file_get_contents($this->tempFilePath);
+    if ($fileContent === false) {
+        throw new RuntimeException('Unable to read test fixture.');
+    }
     $normalizedContent = str_replace(["\r\n", "\r"], "\n", $fileContent);
 
     $expectedJson = "{\n    \"key\": \"value\"\n}\n";
@@ -95,7 +106,10 @@ test('it writes serialized data to the file', function () {
     $writer->writeSerialized(['another' => 'entry']);
 
     $lines = file($this->tempFilePath, FILE_IGNORE_NEW_LINES);
-    $content = array_map(fn($line) => unserialize($line), $lines);
+    if ($lines === false) {
+        throw new RuntimeException('Unable to read serialized test fixture.');
+    }
+    $content = array_map(static fn(string $line): mixed => unserialize($line), $lines);
     expect($content)->toBe([
         ['key' => 'value'],
         ['another' => 'entry'],
@@ -106,7 +120,12 @@ test('it writes a JSON array to the file', function () {
     $writer = new SafeFileWriter($this->tempFilePath);
     $writer->writeJsonArray([['key' => 'value']]);
 
-    $content = json_decode(file_get_contents($this->tempFilePath), true);
+    $fileContent = file_get_contents($this->tempFilePath);
+    if ($fileContent === false) {
+        throw new RuntimeException('Unable to read JSON test fixture.');
+    }
+
+    $content = json_decode($fileContent, true);
     expect($content)->toBe([['key' => 'value']]);
 });
 
@@ -124,6 +143,9 @@ test('it locks and unlocks the file', function () {
     $writer->unlock();
 
     $fileContent = file_get_contents($this->tempFilePath);
+    if ($fileContent === false) {
+        throw new RuntimeException('Unable to read test fixture.');
+    }
     $normalizedContent = str_replace(["\r\n", "\r"], "\n", $fileContent);
 
     expect($normalizedContent)->toBe("Locked Content\n");
@@ -176,7 +198,12 @@ test('it supports atomic local replacement mode', function () {
     expect(file_get_contents($this->tempFilePath))->toBe('before');
 
     $writer->close();
-    $normalizedContent = str_replace(["\r\n", "\r"], "\n", file_get_contents($this->tempFilePath));
+    $fileContent = file_get_contents($this->tempFilePath);
+    if ($fileContent === false) {
+        throw new RuntimeException('Unable to read test fixture.');
+    }
+
+    $normalizedContent = str_replace(["\r\n", "\r"], "\n", $fileContent);
     expect($normalizedContent)->toBe("after\n");
 });
 
@@ -300,6 +327,9 @@ test('an exclusive upgrade acquires actual exclusive ownership', function (): vo
     $writer->lock(LOCK_SH);
     $writer->lock(LOCK_EX);
     $other = fopen($this->tempFilePath, 'rb');
+    if (!is_resource($other)) {
+        throw new RuntimeException('Unable to open test stream.');
+    }
     try {
         expect(flock($other, LOCK_SH | LOCK_NB))->toBeFalse();
     } finally {
@@ -346,3 +376,22 @@ test('staged writers publish explicit writes or truncation after a shared lock i
     'atomic write' => [false, false], 'atomic truncate' => [false, true],
     'adapter write' => [true, false], 'adapter truncate' => [true, true],
 ]);
+
+test('CSV and ordinary writes share the locked staging stream', function (bool $remote): void {
+    $path = $remote ? 'writer://csv.txt' : $this->tempFilePath;
+    $writer = new SafeFileWriter($path);
+    $writer->lock();
+    $writer->writeCsv(['a,b', 'a"b', "multi\nline", 0], escape: '');
+    $writer->writeLine('tail');
+    $writer->close();
+    $reader = new \Infocyph\Pathwise\FileManager\SafeFileReader($path);
+    expect(iterator_to_array($reader->csv(escape: ''), false))->toBe([['a,b', 'a"b', "multi\nline", '0'], ['tail']])
+        ->and($writer->count())->toBe(2);
+})->with([false, true]);
+
+test('negative truncation does not open or destroy an existing file', function (): void {
+    file_put_contents($this->tempFilePath, 'preserve');
+    $writer = new SafeFileWriter($this->tempFilePath);
+    expect(fn () => $writer->truncate(-1))->toThrow(ValueError::class)
+        ->and(file_get_contents($this->tempFilePath))->toBe('preserve');
+});

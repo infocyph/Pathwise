@@ -40,6 +40,7 @@ use RecursiveIteratorIterator;
  *     minSize?: int,
  *     maxSize?: int
  * }
+ * @api
  */
 class DirectoryOperations
 {
@@ -76,6 +77,10 @@ class DirectoryOperations
      * Copies the contents of the directory to the specified destination.
      *
      * @param string $destination The path to the destination directory.
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \InvalidArgumentException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
      */
     public function copy(string $destination, ?callable $progress = null): self
     {
@@ -107,6 +112,11 @@ class DirectoryOperations
      *
      * @param int $permissions The permissions to set for the newly created directory.
      * @param bool $recursive Whether to create the directory recursively.
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws InvalidArgumentException
      */
     public function create(int $permissions = 0755, bool $recursive = true): self
     {
@@ -130,6 +140,7 @@ class DirectoryOperations
      * Creates a temporary directory with a unique name in the system's temporary directory.
      *
      * @return string The path to the temporary directory.
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
      */
     public function createTempDir(): string
     {
@@ -145,6 +156,11 @@ class DirectoryOperations
      * Deletes the directory.
      *
      * @param bool $recursive Whether to delete the contents of the directory first.
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws InvalidArgumentException
      */
     public function delete(bool $recursive = false): self
     {
@@ -178,7 +194,12 @@ class DirectoryOperations
      * - maxSize: maximum size of the file
      *
      * @param array<string, mixed> $criteria The criteria to match against.
+     *
      * @return list<string> A list of file paths that match the criteria.
+     *
+     * @throws UnsupportedStorageOperationException|InvalidArgumentException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \LogicException|\Throwable
      */
     public function find(array $criteria = []): array
     {
@@ -206,7 +227,11 @@ class DirectoryOperations
      *
      * @param callable|null $filter Optional callback with signature:
      *                              fn(string $path, array $metadata): bool
+     *
      * @return list<string> An array of file paths.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \LogicException|\Throwable
      */
     public function flatten(?callable $filter = null): array
     {
@@ -228,6 +253,9 @@ class DirectoryOperations
      * Get the maximum depth of the directory.
      *
      * @return int The maximum depth of the directory.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \LogicException|\Throwable
      */
     public function getDepth(): int
     {
@@ -245,6 +273,7 @@ class DirectoryOperations
      * Gets an iterator that traverses the local directory tree.
      *
      * @return RecursiveIteratorIterator<RecursiveDirectoryIterator> An iterator that traverses the directory tree.
+     * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException
      */
     public function getIterator(): RecursiveIteratorIterator
     {
@@ -263,6 +292,8 @@ class DirectoryOperations
      * Gets the current permissions of the directory.
      *
      * @return int The current permissions of the directory.
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException
      */
     public function getPermissions(): int
     {
@@ -286,7 +317,11 @@ class DirectoryOperations
      * @param bool $detailed Whether to return detailed information about each item.
      * @param callable|null $filter Optional callback with signature:
      *                              fn(string $path, array $metadata): bool
+     *
      * @return array<int, string|DetailedContentItem> An array of items in the directory.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \LogicException|\Throwable
      */
     public function listContents(bool $detailed = false, ?callable $filter = null): array
     {
@@ -314,7 +349,12 @@ class DirectoryOperations
      * List directory contents as a DirectoryListing object.
      *
      * @param bool $deep Whether to list contents recursively. Defaults to true.
+     *
      * @return DirectoryListing<StorageAttributes> The directory listing.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws InvalidArgumentException
      */
     public function listContentsListing(bool $deep = true): DirectoryListing
     {
@@ -325,6 +365,8 @@ class DirectoryOperations
      * Lists the current permissions of the directory in a string like 'rwxr-x--'.
      *
      * @return string The current permissions of the directory.
+     *
+     * @throws DirectoryOperationException|UnsupportedStorageOperationException
      */
     public function listPermissions(): string
     {
@@ -335,7 +377,12 @@ class DirectoryOperations
      * Returns a sorted array of the directory's first-level contents.
      *
      * @param string $sortOrder The sort order of the contents. Defaults to 'asc'.
+     *
      * @return list<string> An array of the directory's contents, sorted by the given order.
+     *
+     * @throws \InvalidArgumentException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \LogicException|\Throwable
      */
     public function listSortedContents(string $sortOrder = 'asc'): array
     {
@@ -362,6 +409,10 @@ class DirectoryOperations
      * Moves the directory to the given destination.
      *
      * @param string $destination The path to move the directory to.
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \InvalidArgumentException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
      */
     public function move(string $destination): self
     {
@@ -393,6 +444,8 @@ class DirectoryOperations
 
     /**
      * Configure unzip resource limits. A value of zero disables that limit.
+     *
+     * @throws InvalidArgumentException
      */
     public function setExtractionLimits(
         int $maxEntries = ZipEntryValidator::DEFAULT_MAX_ENTRIES,
@@ -418,6 +471,8 @@ class DirectoryOperations
      * Set the permissions of the directory to the given value.
      *
      * @param int $permissions The new permissions for the directory.
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException
      */
     public function setPermissions(int $permissions): self
     {
@@ -438,7 +493,12 @@ class DirectoryOperations
      * Set the visibility of the directory.
      *
      * @param string $visibility The visibility to set (e.g., 'public' or 'private').
+     *
      * @return self This instance for method chaining.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws InvalidArgumentException
      */
     public function setVisibility(string $visibility): self
     {
@@ -452,7 +512,11 @@ class DirectoryOperations
      *
      * @param callable|null $filter Optional callback with signature:
      *                              fn(string $path, array $metadata): bool
+     *
      * @return int The total size of all files that pass the filter in bytes.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \LogicException|\Throwable
      */
     public function size(?callable $filter = null): int
     {
@@ -472,6 +536,10 @@ class DirectoryOperations
 
     /**
      * Mirror the source directory to destination and return a diff report.
+     *
+     * @throws DirectoryOperationException|\League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws InvalidArgumentException
      */
     public function syncTo(
         string $destination,
@@ -513,6 +581,9 @@ class DirectoryOperations
      * Extracts the contents of a zip file to the directory represented by this object.
      *
      * @param string $source The path to the zip file.
+     *
+     * @throws DirectoryOperationException|\League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\NativeExecutionException
+     * @throws \Infocyph\Pathwise\Exceptions\UnsafeArchiveEntryException|\Throwable|\Infocyph\Pathwise\Exceptions\CompressionException|\LogicException
      */
     public function unzip(string $source): self
     {
@@ -541,7 +612,11 @@ class DirectoryOperations
      * Get the visibility of the directory.
      *
      * @return string|null The visibility, or null if not available.
+     *
      * @throws DirectoryOperationException If the directory does not exist.
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws InvalidArgumentException
      */
     public function visibility(): ?string
     {
@@ -556,6 +631,7 @@ class DirectoryOperations
      * Zip the contents of the directory to a file.
      *
      * @param string $destination The path to the zip file.
+     * @throws \Throwable
      */
     public function zip(string $destination): self
     {
@@ -596,6 +672,11 @@ class DirectoryOperations
         return $this;
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \RuntimeException
+     * @throws InvalidArgumentException
+     */
     private function assertDestinationOutsideSource(string $destination, string $operation): void
     {
         if (FlysystemHelper::isSameOrDescendant($this->path, $destination)) {
@@ -607,6 +688,9 @@ class DirectoryOperations
 
     /**
      * @return \Generator<int, array{path: string, relative: string, item: StorageEntry}>
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \LogicException|\Throwable
      */
     private function iterateResolvedEntries(bool $deep, bool $filesOnly): \Generator
     {
@@ -631,7 +715,10 @@ class DirectoryOperations
         }
     }
 
-    /** @param array<string, mixed> $criteria */
+    /**
+     * @param array<string, mixed> $criteria
+     * @throws \InvalidArgumentException
+     */
     private function optionalIntegerFindCriterion(array $criteria, string $name): ?int
     {
         if (!array_key_exists($name, $criteria)) {
@@ -645,7 +732,10 @@ class DirectoryOperations
         return $value;
     }
 
-    /** @param array<string, mixed> $criteria */
+    /**
+     * @param array<string, mixed> $criteria
+     * @throws \InvalidArgumentException
+     */
     private function optionalStringFindCriterion(array $criteria, string $name): ?string
     {
         if (!array_key_exists($name, $criteria)) {
@@ -662,6 +752,8 @@ class DirectoryOperations
     /**
      * @param array<string, mixed> $criteria
      * @return FindCriteria
+     * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException
+     * @throws \InvalidArgumentException
      */
     private function validateFindCriteria(array $criteria, bool $isWindows): array
     {

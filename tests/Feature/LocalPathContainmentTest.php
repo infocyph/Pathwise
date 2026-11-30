@@ -2,6 +2,13 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Pathwise\Tests\Feature;
+
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use RuntimeException;
+use SplFileInfo;
 use Infocyph\Pathwise\Security\LocalPathContainment;
 
 beforeEach(function (): void {
@@ -27,6 +34,10 @@ afterEach(function (): void {
         RecursiveIteratorIterator::CHILD_FIRST,
     );
     foreach ($iterator as $item) {
+        if (!$item instanceof SplFileInfo) {
+            throw new RuntimeException('Unexpected filesystem iterator entry.');
+        }
+
         if ($item->isLink() && PHP_OS_FAMILY === 'Windows' && $item->isDir()) {
             rmdir($item->getPathname());
         } elseif ($item->isLink() || $item->isFile()) {
@@ -58,6 +69,27 @@ test('canonical containment rejects sibling prefixes and traversal outside the r
             $this->allowedRoot,
             $this->allowedRoot . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'outside' . DIRECTORY_SEPARATOR . 'file.txt',
         ))->toBeFalse();
+});
+
+test('POSIX containment preserves literal backslashes in filesystem names', function (): void {
+    if (PHP_OS_FAMILY === 'Windows') {
+        expect(PHP_OS_FAMILY)->toBe('Windows');
+
+        return;
+    }
+
+    $sibling = $this->allowedRoot . '\\outside';
+    $descendant = $this->allowedRoot . '/outside';
+    mkdir($sibling, 0700);
+    mkdir($descendant, 0700);
+    $foreign = $sibling . '/existing.txt';
+    file_put_contents($foreign, 'foreign');
+
+    expect(LocalPathContainment::isSameOrDescendant($this->allowedRoot, $foreign))->toBeFalse()
+        ->and(LocalPathContainment::isSameOrDescendant($this->allowedRoot, $sibling . '/future.txt'))->toBeFalse()
+        ->and(LocalPathContainment::isSameOrDescendant($this->allowedRoot, $descendant . '/future.txt'))->toBeTrue()
+        ->and(LocalPathContainment::canonicalKey($sibling))->not->toBe(LocalPathContainment::canonicalKey($descendant))
+        ->and(LocalPathContainment::isSameOrDescendant($this->allowedRoot, $this->allowedRoot . '/literal\\name'))->toBeTrue();
 });
 
 test('canonical containment rejects storage schemes and null bytes', function (): void {
@@ -120,9 +152,10 @@ test('windows containment enforces drive rooted UNC and case rules', function ()
     }
 
     $root = realpath($this->allowedRoot);
-    expect($root)->toBeString();
+    if (!is_string($root)) {
+        throw new \RuntimeException('Unable to resolve the Windows test fixture.');
+    }
 
-    $root = (string) $root;
     $drive = substr($root, 0, 2);
 
     expect(LocalPathContainment::isSameOrDescendant($root, strtolower($root)))->toBeTrue()

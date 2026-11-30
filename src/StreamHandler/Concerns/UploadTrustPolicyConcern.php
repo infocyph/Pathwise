@@ -38,6 +38,9 @@ trait UploadTrustPolicyConcern
         $this->strictContentTypeValidation = true;
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     */
     private function assertStrictChunkLimitsConfigured(): void
     {
         if (
@@ -48,6 +51,9 @@ trait UploadTrustPolicyConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     */
     private function assertStrictUploadSizeLimitConfigured(): void
     {
         if ($this->isStrictUntrustedProfile() && $this->maxFileSize <= 0) {

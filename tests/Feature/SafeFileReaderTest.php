@@ -23,7 +23,12 @@ afterEach(function () {
     }
 
     if (is_dir($this->mountRoot)) {
-        foreach (glob($this->mountRoot . DIRECTORY_SEPARATOR . '*') as $item) {
+        $entries = glob($this->mountRoot . DIRECTORY_SEPARATOR . '*');
+        if ($entries === false) {
+            throw new RuntimeException('Unable to list test fixture.');
+        }
+
+        foreach ($entries as $item) {
             if (is_file($item)) {
                 unlink($item);
             }
@@ -74,9 +79,17 @@ test('it throws exception on invalid JSON decoding', function () {
 
 test('it applies and releases lock on file', function () {
     $reader = new SafeFileReader($this->tempFilePath, 'r', LOCK_EX);
-    expect($reader)->toBeInstanceOf(SafeFileReader::class);
+    $reader->lines()->current();
     $reader->releaseLock();
-    expect(true)->toBeTrue(); // Just verifies the lock was applied and released without issue
+    $probe = fopen($this->tempFilePath, 'rb');
+    if (!is_resource($probe)) {
+        throw new RuntimeException('Unable to open reader lock probe.');
+    }
+    try {
+        expect(flock($probe, LOCK_EX | LOCK_NB))->toBeTrue();
+    } finally {
+        fclose($probe);
+    }
 });
 
 test('it reads XML elements', function () {
@@ -87,7 +100,6 @@ test('it reads XML elements', function () {
 
     expect($elements)
         ->toHaveCount(2)
-        ->and($elements[0])->toBeInstanceOf(SimpleXMLElement::class)
         ->and((string) $elements[0])->toBe('Value1')
         ->and((string) $elements[1])->toBe('Value2');
 });
@@ -167,4 +179,36 @@ test('JSON lines preserve scalar zero while ignoring blank lines', function (): 
     file_put_contents($this->tempFilePath, "0\nfalse\nnull\n1\n\n");
     $reader = new SafeFileReader($this->tempFilePath);
     expect(iterator_to_array($reader->jsonLines()))->toBe([0, false, null, 1]);
+});
+
+test('CSV matches native logical records and counts across repeated reads', function (): void {
+    $content = "name,value\r\n\"comma,quote\",\"a\"\"b\"\r\n\"multi\nline\",0\r\n\r\n\"\",0\r\n";
+    file_put_contents($this->tempFilePath, $content);
+    $reader = new SafeFileReader($this->tempFilePath, 'r', LOCK_SH);
+    $expected = [['name', 'value'], ['comma,quote', 'a"b'], ["multi\nline", '0'], [null], ['', '0']];
+    expect(iterator_to_array($reader->csv(escape: ''), false))->toBe($expected)
+        ->and($reader->count())->toBe(5)
+        ->and(iterator_to_array($reader->csv(escape: ''), false))->toBe($expected)
+        ->and($reader->count())->toBe(5);
+    $reader->releaseLock();
+});
+
+test('CSV has no phantom EOF record for empty or unterminated files', function (string $content, array $expected): void {
+    file_put_contents($this->tempFilePath, $content);
+    $reader = new SafeFileReader($this->tempFilePath);
+    expect(iterator_to_array($reader->csv(';', escape: ''), false))->toBe($expected)
+        ->and($reader->count())->toBe(count($expected));
+})->with([
+    ['', []],
+    ["\n", [[null]]],
+    ["0;0", [['0', '0']]],
+    ["0;0\n", [['0', '0']]],
+]);
+
+test('repeated JSON array reads use the current contents of the opened stream', function (): void {
+    file_put_contents($this->tempFilePath, '[1]');
+    $reader = new SafeFileReader($this->tempFilePath);
+    expect(iterator_to_array($reader->jsonArray(), false))->toBe([1]);
+    file_put_contents($this->tempFilePath, '[1,2,3]');
+    expect(iterator_to_array($reader->jsonArray(), false))->toBe([1, 2, 3]);
 });

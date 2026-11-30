@@ -17,6 +17,9 @@ use Infocyph\Runwire\Runtime\Enum\RuntimeDriver;
 use Infocyph\Runwire\RuntimeCapabilities;
 use Infocyph\Runwire\RuntimeContext;
 
+/**
+ * @throws RuntimeException
+ */
 function requireHost(bool $condition, string $message): void
 {
     if (!$condition) {
@@ -24,6 +27,9 @@ function requireHost(bool $condition, string $message): void
     }
 }
 
+/**
+ * @throws RuntimeException
+ */
 function cleanupHost(string $root): void
 {
     if (!is_dir($root)) {
@@ -34,11 +40,20 @@ function cleanupHost(string $root): void
         RecursiveIteratorIterator::CHILD_FIRST,
     );
     foreach ($iterator as $entry) {
+        if (!$entry instanceof SplFileInfo) {
+            throw new RuntimeException('Invalid host cleanup entry.');
+        }
         $entry->isDir() && !$entry->isLink() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
     }
     rmdir($root);
 }
 
+/**
+ * @return array{StorageContext, DownloadProcessor}
+ *
+ * @throws \League\Flysystem\UnableToWriteFile|\League\Flysystem\FilesystemException
+ * @throws InvalidArgumentException
+ */
 function makeHost(string $root): array
 {
     mkdir($root, 0700, true);
@@ -86,12 +101,12 @@ try {
     ): void {
         $forward = static function (
             RunwireExecutionContext $borrowed,
-            object $owner,
+            DownloadProcessor $owner,
             string $path,
         ): string {
             return $owner->withRunwire(
                 $borrowed,
-                static function ($download) use ($path): string {
+                static function (DownloadProcessor $download) use ($path): string {
                     $prepared = $download->prepareDownload($path);
 
                     return implode('', iterator_to_array($download->streamChunks($prepared), false));
@@ -111,8 +126,8 @@ try {
         $one->await();
         $two->await();
 
-        requireHost($records['a'] === 'host-proof', 'Request A leaked storage context.');
-        requireHost($records['b'] === 'other-host', 'Request B leaked storage context.');
+        requireHost(($records['a'] ?? null) === 'host-proof', 'Request A leaked storage context.');
+        requireHost(($records['b'] ?? null) === 'other-host', 'Request B leaked storage context.');
 
         $requestA->cancel(CancellationReason::HOST_CANCELLED);
         $blocked = false;
@@ -143,7 +158,7 @@ try {
             try {
                 $owner->withRunwire(
                     $borrowed,
-                    static fn ($download): mixed => $download->prepareDownload('uploads://host/fixture.txt'),
+                    static fn (DownloadProcessor $download): \Infocyph\Pathwise\Results\DownloadPreparation => $download->prepareDownload('uploads://host/fixture.txt'),
                 );
             } catch (CancelledException) {
                 $blocked = true;
@@ -152,7 +167,7 @@ try {
         } else {
             $body = $owner->withRunwire(
                 $borrowed,
-                static function ($download): string {
+                static function (DownloadProcessor $download): string {
                     $prepared = $download->prepareDownload('uploads://host/fixture.txt');
 
                     return implode('', iterator_to_array($download->streamChunks($prepared), false));
@@ -170,7 +185,7 @@ try {
     gc_collect_cycles();
     requireHost(memory_get_usage(true) - $memoryBefore <= 16 * 1024 * 1024,
         'Worker retained excessive request-scoped memory after 1,500 lifecycles.');
-    fwrite(STDOUT, "Pathwise / Runwire 3.0 forwarding, isolation, cancellation and 1,500 worker lifecycles PASS\n");
+    fwrite(STDOUT, "Pathwise / Runwire 4.x forwarding, isolation, cancellation and 1,500 worker lifecycles PASS\n");
 } finally {
     cleanupHost($rootA);
     cleanupHost($rootB);

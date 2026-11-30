@@ -43,7 +43,11 @@ test('it checks if path is absolute', function () {
 // Test PathHelper::toAbsolutePath
 test('it converts a relative path to absolute', function () {
     $relativePath = 'relative/path';
-    $expectedPath = PathHelper::normalize(getcwd() . DIRECTORY_SEPARATOR . $relativePath);
+    $directory = getcwd();
+    if ($directory === false) {
+        throw new RuntimeException('Unable to resolve the test working directory.');
+    }
+    $expectedPath = PathHelper::normalize($directory . DIRECTORY_SEPARATOR . $relativePath);
     expect(PathHelper::toAbsolutePath($relativePath))->toBe($expectedPath);
 });
 
@@ -130,6 +134,9 @@ test('it deletes a file', function () {
 // Test PathHelper::createTempFile
 test('it creates a temporary file', function () {
     $tempFile = PathHelper::createTempFile('temp_test_');
+    if (!is_string($tempFile)) {
+        throw new RuntimeException('Unable to create temporary test fixture.');
+    }
     expect(file_exists($tempFile))->toBeTrue();
     unlink($tempFile);
 });
@@ -137,17 +144,41 @@ test('it creates a temporary file', function () {
 // Test PathHelper::createTempDirectory
 test('it creates a temporary directory', function () {
     $tempDir = PathHelper::createTempDirectory('temp_test_');
+    if (!is_string($tempDir)) {
+        throw new RuntimeException('Unable to create temporary test fixture.');
+    }
     expect(is_dir($tempDir))->toBeTrue();
     rmdir($tempDir);
 });
 
 test('it confines temporary directories to the system temp directory', function () {
     $tempDir = PathHelper::createTempDirectory('../unsafe/prefix_');
+    if (!is_string($tempDir)) {
+        throw new RuntimeException('Unable to create the temporary test fixture.');
+    }
 
-    expect($tempDir)->toBeString()
-        ->and(dirname((string) $tempDir))->toBe(PathHelper::normalize(sys_get_temp_dir()))
-        ->and(basename((string) $tempDir))->not->toContain('/')
+    expect(dirname($tempDir))->toBe(PathHelper::normalize(sys_get_temp_dir()))
+        ->and(basename($tempDir))->not->toContain('/')
         ->not->toContain('\\');
 
-    rmdir((string) $tempDir);
+    rmdir($tempDir);
+});
+
+test('normalization preserves scheme case folding, root and dot-segment behavior', function (): void {
+    expect(PathHelper::normalize('STORE://a//./b/../file.txt'))->toBe('store://a/file.txt')
+        ->and(PathHelper::normalize('store:///a/../'))->toBe('store://')
+        ->and(PathHelper::normalize('store:///a//b'))->toBe('store:///a/b')
+        ->and(PathHelper::normalize('/a//./b/../file.txt'))->toBe(DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt');
+});
+
+test('absolute path normalization fast path preserves the existing lexical contract', function (): void {
+    $separator = DIRECTORY_SEPARATOR;
+    expect(PathHelper::normalize('/'))->toBe($separator)
+        ->and(PathHelper::normalize('/a/b.txt'))->toBe($separator . 'a' . $separator . 'b.txt')
+        ->and(PathHelper::normalize('/a/.hidden/...'))->toBe($separator . 'a' . $separator . '.hidden' . $separator . '...')
+        ->and(PathHelper::normalize('/a//b/'))->toBe($separator . 'a' . $separator . 'b')
+        ->and(PathHelper::normalize('/a/./b'))->toBe($separator . 'a' . $separator . 'b')
+        ->and(PathHelper::normalize('/a/../b'))->toBe($separator . 'b')
+        ->and(PathHelper::normalize('/a\\b'))->toBe($separator . 'a' . $separator . 'b')
+        ->and(PathHelper::normalize("/a/b\n"))->toBe($separator . 'a' . $separator . "b\n");
 });

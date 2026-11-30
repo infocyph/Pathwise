@@ -10,6 +10,9 @@ use Infocyph\Pathwise\FileManager\FileCompression;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
 use Infocyph\Pathwise\Utils\PathHelper;
 
+/**
+ * @throws RuntimeException
+ */
 function pathwise41GateDirectory(string $name): string
 {
     $directory = PathHelper::join(sys_get_temp_dir(), 'pathwise_41_gate_' . $name . '_' . bin2hex(random_bytes(8)));
@@ -20,6 +23,11 @@ function pathwise41GateDirectory(string $name): string
     return $directory;
 }
 
+/**
+ * @param array<string, string> $entries
+ *
+ * @throws RuntimeException
+ */
 function pathwise41GateArchive(string $archivePath, array $entries): void
 {
     $zip = new ZipArchive();
@@ -84,7 +92,10 @@ test('hardened directory unzip refuses forced native unzip', function (): void {
 test('production dependency surface stays filesystem focused and runtime neutral', function (): void {
     $composerPath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'composer.json';
     $composer = json_decode((string) file_get_contents($composerPath), true, flags: JSON_THROW_ON_ERROR);
-    $requirements = array_keys($composer['require'] ?? []);
+    if (!is_array($composer) || !is_array($composer['require'] ?? null) || !is_array($composer['require-dev'] ?? null)) {
+        throw new RuntimeException('Expected Composer dependency maps.');
+    }
+    $requirements = array_keys($composer['require']);
 
     expect($requirements)->not->toContain(
         'infocyph/runwire',
@@ -95,7 +106,7 @@ test('production dependency surface stays filesystem focused and runtime neutral
         'ext-pcntl',
         'ext-posix',
     );
-    expect(array_keys($composer['require-dev'] ?? []))->not->toContain(
+    expect(array_keys($composer['require-dev']))->not->toContain(
         'infocyph/foundation',
         'infocyph/webrick',
     );

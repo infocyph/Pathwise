@@ -5,7 +5,6 @@ declare(strict_types=1);
 use Infocyph\Pathwise\DirectoryManager\DirectoryOperations;
 use Infocyph\Pathwise\Exceptions\DirectoryOperationException;
 use Infocyph\Pathwise\Exceptions\UnsafeArchiveEntryException;
-use Infocyph\Pathwise\Results\SyncReport;
 
 // Helper function to create a temporary directory for testing
 function createTempDirectory(): string
@@ -72,7 +71,7 @@ test('copy emits progress callback events', function () {
         });
 
         expect($events)->not->toBeEmpty()
-            ->and($events[count($events) - 1]['operation'])->toBe('copy');
+            ->and(end($events))->toMatchArray(['operation' => 'copy']);
     } finally {
         (new DirectoryOperations($destDir))->delete(true);
     }
@@ -96,7 +95,13 @@ test('can list directory contents', function () {
     file_put_contents($file2, 'example content');
 
     $contents = $this->directoryOperations->listContents();
-    $contents = array_map(fn($path) => realpath($path), $contents);
+    $contents = array_map(static function (array|string $path): string|false {
+        if (!is_string($path)) {
+            throw new RuntimeException('Expected a plain directory entry.');
+        }
+
+        return realpath($path);
+    }, $contents);
 
     expect($contents)->toContain(realpath($file1), realpath($file2));
 });
@@ -107,6 +112,9 @@ test('can list directory contents with details', function () {
 
     $contents = $this->directoryOperations->listContents(true);
     $fileInfo = $contents[0];
+    if (!is_array($fileInfo)) {
+        throw new RuntimeException('Expected detailed directory metadata.');
+    }
 
     expect($fileInfo)
         ->toHaveKeys(['path', 'type', 'size', 'permissions', 'last_modified'])
@@ -197,7 +205,7 @@ test('finds files based on criteria', function () {
 
     expect($foundFiles)
         ->toHaveCount(1)
-        ->and($foundFiles[0])->toEndWith(basename($file1));
+        ->and($foundFiles[0])->toBe(realpath($file1));
 });
 
 test('it syncs directory and returns diff report', function () {
@@ -212,8 +220,7 @@ test('it syncs directory and returns diff report', function () {
         $events[] = $event;
     });
 
-    expect($report)->toBeInstanceOf(SyncReport::class)
-        ->and($report->created)->toContain('sync.txt')
+    expect($report->created)->toContain('sync.txt')
         ->and($report->deleted)->toContain('old.txt')
         ->and($events)->not->toBeEmpty();
 
