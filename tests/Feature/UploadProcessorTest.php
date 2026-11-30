@@ -310,13 +310,15 @@ test('it rejects unsafe upload ids in chunk flow', function () {
     file_put_contents($tempChunkPath, 'ok');
 
     try {
-        expect(fn() => $this->uploadProcessor->processChunkUpload([
-            'error' => UPLOAD_ERR_OK,
-            'size' => filesize($tempChunkPath),
-            'tmp_name' => $tempChunkPath,
-            'name' => 'unsafe_id.part',
-        ], '../unsafe', 0, 1, 'merged.txt'))
-            ->toThrow(UploadException::class, 'Invalid upload session id');
+        foreach (['../unsafe', "session\n", "session\r\n"] as $uploadId) {
+            expect(fn () => $this->uploadProcessor->processChunkUpload([
+                'error' => UPLOAD_ERR_OK,
+                'size' => filesize($tempChunkPath),
+                'tmp_name' => $tempChunkPath,
+                'name' => 'unsafe_id.part',
+            ], $uploadId, 0, 1, 'merged.txt'))
+                ->toThrow(UploadException::class, 'Invalid upload session id');
+        }
     } finally {
         if (file_exists($tempChunkPath)) {
             unlink($tempChunkPath);
@@ -705,7 +707,7 @@ test('remote upload failure preserves source and never deletes an unowned stage'
 
     $message = match ($fault) {
         'collision' => 'already exists',
-        'cleanup' => 'staging cleanup also failed',
+        'cleanup' => 'staging outcome is uncertain',
         'corrupt' => 'Upload changed during controlled publication',
         default => 'outcome is uncertain',
     };

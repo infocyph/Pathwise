@@ -207,6 +207,7 @@ trait UploadPublicationConcern
     {
         $temporary = $destination . '.pathwise-upload-' . bin2hex(random_bytes(16)) . '.tmp';
         $sourceSize = $this->storageSize($source);
+        $copyAttempted = false;
         $stageOwned = false;
         $moveAttempted = false;
         $published = false;
@@ -216,8 +217,9 @@ trait UploadPublicationConcern
                 throw new UploadException('Upload publication target already exists.');
             }
 
-            $stageOwned = true;
+            $copyAttempted = true;
             $this->storageCopy($source, $temporary);
+            $stageOwned = true;
             $this->assertPublicationStageIntegrity($source, $temporary, $sourceSize);
             if ($this->storageFileExists($destination)) {
                 throw new UploadException('Upload publication target already exists.');
@@ -235,7 +237,10 @@ trait UploadPublicationConcern
             $failure = $moveAttempted
                 ? new UploadException('Upload publication outcome is uncertain; reconcile the destination before retrying.', 0, $exception)
                 : $exception;
-            if ($stageOwned) {
+            if ($copyAttempted && !$stageOwned) {
+                throw new UploadException('Upload staging outcome is uncertain; reconcile the stage before retrying.', 0, $exception);
+            }
+            if ($stageOwned && !$moveAttempted) {
                 $this->cleanupFailedUploadStage($temporary, $failure);
             }
             if ($failure instanceof UploadException) {

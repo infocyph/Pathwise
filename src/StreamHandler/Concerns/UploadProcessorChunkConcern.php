@@ -335,7 +335,7 @@ trait UploadProcessorChunkConcern
      */
     private function validateUploadId(string $uploadId): void
     {
-        if ($uploadId === '' || strlen($uploadId) > 128 || preg_match('/^[A-Za-z0-9_-]+$/', $uploadId) !== 1) {
+        if ($uploadId === '' || strlen($uploadId) > 128 || preg_match('/^[A-Za-z0-9_-]+$/D', $uploadId) !== 1) {
             throw new UploadException('Invalid upload session id.');
         }
     }
