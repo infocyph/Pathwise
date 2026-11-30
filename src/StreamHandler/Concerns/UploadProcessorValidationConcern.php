@@ -257,7 +257,10 @@ trait UploadProcessorValidationConcern
                 try {
                     $this->storageWriteStream($destination, $stream);
                 } finally {
-                    fclose($stream);
+                    /** @psalm-var resource|closed-resource $stream */
+                    if (is_resource($stream)) {
+                        fclose($stream);
+                    }
                 }
 
                 $this->unlinkFileSilently($source);
@@ -282,8 +285,8 @@ trait UploadProcessorValidationConcern
 
         try {
             $this->storageCopy($source, $destination);
-        } catch (\Throwable) {
-            throw new UploadException('Failed to move incoming file.');
+        } catch (\Throwable $cause) {
+            throw new UploadException('Failed to move incoming file.', 0, $cause);
         }
 
         $this->storageDelete($source);

@@ -187,7 +187,10 @@ trait UploadProcessorChunkConcern
             $this->storageWriteStream($destination, $output);
             $this->secureUploadStagingFile($destination);
         } finally {
-            fclose($output);
+            /** @psalm-var resource|closed-resource $output */
+            if (is_resource($output)) {
+                fclose($output);
+            }
         }
     }
 
@@ -245,8 +248,8 @@ trait UploadProcessorChunkConcern
 
         try {
             $json = json_encode($manifest, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
-        } catch (\JsonException) {
-            throw new UploadException('Failed to persist chunk manifest.');
+        } catch (\JsonException $cause) {
+            throw new UploadException('Failed to persist chunk manifest.', 0, $cause);
         }
 
         $this->storageWrite($path, $json);

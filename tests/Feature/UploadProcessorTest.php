@@ -10,6 +10,7 @@ use Infocyph\Pathwise\StreamHandler\MalwareScanRequest;
 use Infocyph\Pathwise\StreamHandler\MalwareScanVerdict;
 use Infocyph\Pathwise\StreamHandler\UploadProcessor;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
+use League\Flysystem\Config;
 use League\Flysystem\Filesystem;
 use League\Flysystem\Local\LocalFilesystemAdapter;
 
@@ -349,10 +350,38 @@ test('it processes upload to a mounted filesystem path', function () {
     }
 });
 
-test('it finalizes chunk upload on a mounted filesystem path', function () {
+test('it finalizes chunk upload on a mounted filesystem path', function (bool $closeAssemblyStream): void {
     $mountRoot = sys_get_temp_dir() . DIRECTORY_SEPARATOR . uniqid('chunk_mount_', true);
     mkdir($mountRoot, 0755, true);
-    FlysystemHelper::mount('mnt', new Filesystem(new LocalFilesystemAdapter($mountRoot)));
+    $adapter = new class($mountRoot, $closeAssemblyStream) extends LocalFilesystemAdapter {
+        public mixed $assemblyStream = null;
+
+        public function __construct(string $root, private readonly bool $closeAssemblyStream)
+        {
+            parent::__construct($root);
+        }
+
+        /** @param resource $contents */
+        #[\Override]
+        public function writeStream(string $path, $contents, Config $config): void
+        {
+            if (!str_starts_with(basename($path), '.assembled_')) {
+                parent::writeStream($path, $contents, $config);
+
+                return;
+            }
+
+            $this->assemblyStream = $contents;
+            try {
+                parent::writeStream($path, $contents, $config);
+            } finally {
+                if ($this->closeAssemblyStream) {
+                    fclose($contents);
+                }
+            }
+        }
+    };
+    FlysystemHelper::mount('mnt', new Filesystem($adapter));
 
     $this->uploadProcessor->setDirectorySettings('mnt://uploads', false, 'mnt://tmp');
     $this->uploadProcessor->setValidationSettings(['text/plain'], 1024 * 1024);
@@ -380,7 +409,9 @@ test('it finalizes chunk upload on a mounted filesystem path', function () {
 
         expect($destination)->toStartWith('mnt://uploads/')
             ->and(FlysystemHelper::fileExists($destination))->toBeTrue()
-            ->and(FlysystemHelper::read($destination))->toBe('alpha beta gamma');
+            ->and(FlysystemHelper::read($destination))->toBe('alpha beta gamma')
+            ->and($adapter->assemblyStream)->not->toBeNull()
+            ->and(is_resource($adapter->assemblyStream))->toBeFalse();
     } finally {
         foreach ($tempParts as $part) {
             if (file_exists($part)) {
@@ -391,7 +422,7 @@ test('it finalizes chunk upload on a mounted filesystem path', function () {
         FlysystemHelper::unmount('mnt');
         FlysystemHelper::deleteDirectory($mountRoot);
     }
-});
+})->with([true, false]);
 
 test('it processes upload with default filesystem using relative paths', function () {
     $defaultRoot = sys_get_temp_dir() . DIRECTORY_SEPARATOR . uniqid('upload_default_', true);
