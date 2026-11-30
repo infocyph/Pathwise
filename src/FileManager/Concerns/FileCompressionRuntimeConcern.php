@@ -76,6 +76,7 @@ trait FileCompressionRuntimeConcern
                 throw new CompressionException("Failed to save ZIP archive at {$this->zipFilePath}.");
             }
             $this->isOpen = false;
+
             try {
                 $this->syncWorkingZipIfNeeded();
             } catch (CompressionException $failure) {
