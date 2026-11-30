@@ -56,13 +56,13 @@ function supportsSymlinkCreation(string $directory): bool
     return $created;
 }
 
-function symlinkTestCanRun(object $testCase): bool
+function symlinkTestCanRun(bool $supported): bool
 {
-    if ($testCase->symlinkSupported) {
+    if ($supported) {
         return true;
     }
 
-    expect($testCase->symlinkSupported)->toBeFalse();
+    expect($supported)->toBeFalse();
 
     return false;
 }
@@ -89,6 +89,10 @@ afterEach(function (): void {
     );
 
     foreach ($iterator as $item) {
+        if (!$item instanceof SplFileInfo) {
+            throw new RuntimeException('Unexpected filesystem iterator entry.');
+        }
+
         if ($item->isLink()) {
             removeTestSymlink($item->getPathname());
 
@@ -107,7 +111,7 @@ afterEach(function (): void {
 });
 
 test('it creates a missing target directory and an idempotent safe symlink', function (): void {
-    if (!symlinkTestCanRun($this)) {
+    if (!symlinkTestCanRun($this->symlinkSupported)) {
         return;
     }
 
@@ -124,7 +128,7 @@ test('it creates a missing target directory and an idempotent safe symlink', fun
 });
 
 test('it rejects link and target paths outside their configured roots', function (): void {
-    if (!symlinkTestCanRun($this)) {
+    if (!symlinkTestCanRun($this->symlinkSupported)) {
         return;
     }
 
@@ -138,7 +142,7 @@ test('it rejects link and target paths outside their configured roots', function
 });
 
 test('it rejects parent-directory traversal in link and target paths', function (): void {
-    if (!symlinkTestCanRun($this)) {
+    if (!symlinkTestCanRun($this->symlinkSupported)) {
         return;
     }
 
@@ -149,7 +153,7 @@ test('it rejects parent-directory traversal in link and target paths', function 
 });
 
 test('it rejects a symlinked link parent that escapes the allowed link root', function (): void {
-    if (!symlinkTestCanRun($this)) {
+    if (!symlinkTestCanRun($this->symlinkSupported)) {
         return;
     }
 
@@ -162,7 +166,7 @@ test('it rejects a symlinked link parent that escapes the allowed link root', fu
 });
 
 test('it rejects a symlinked target ancestor that escapes the allowed target root', function (): void {
-    if (!symlinkTestCanRun($this)) {
+    if (!symlinkTestCanRun($this->symlinkSupported)) {
         return;
     }
 
@@ -175,7 +179,7 @@ test('it rejects a symlinked target ancestor that escapes the allowed target roo
 });
 
 test('it never clobbers an existing non-link path', function (): void {
-    if (!symlinkTestCanRun($this)) {
+    if (!symlinkTestCanRun($this->symlinkSupported)) {
         return;
     }
 
@@ -188,7 +192,7 @@ test('it never clobbers an existing non-link path', function (): void {
 });
 
 test('it refuses to replace or remove a symlink that points elsewhere', function (): void {
-    if (!symlinkTestCanRun($this)) {
+    if (!symlinkTestCanRun($this->symlinkSupported)) {
         return;
     }
 
@@ -206,7 +210,7 @@ test('it refuses to replace or remove a symlink that points elsewhere', function
 });
 
 test('it can safely identify and remove a broken link created for the expected target', function (): void {
-    if (!symlinkTestCanRun($this)) {
+    if (!symlinkTestCanRun($this->symlinkSupported)) {
         return;
     }
 
@@ -223,7 +227,7 @@ test('it can safely identify and remove a broken link created for the expected t
 });
 
 test('it validates target-directory permissions', function (): void {
-    if (!symlinkTestCanRun($this)) {
+    if (!symlinkTestCanRun($this->symlinkSupported)) {
         return;
     }
 

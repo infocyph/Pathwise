@@ -27,6 +27,10 @@ afterEach(function (): void {
         RecursiveIteratorIterator::CHILD_FIRST,
     );
     foreach ($iterator as $item) {
+        if (!$item instanceof SplFileInfo) {
+            throw new RuntimeException('Unexpected filesystem iterator entry.');
+        }
+
         if ($item->isLink() && PHP_OS_FAMILY === 'Windows' && $item->isDir()) {
             rmdir($item->getPathname());
         } elseif ($item->isLink() || $item->isFile()) {

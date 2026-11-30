@@ -26,7 +26,12 @@ beforeEach(function () {
 afterEach(function () {
     FlysystemHelper::reset();
 
-    foreach (array_diff(scandir($this->tempDir), ['.', '..']) as $item) {
+    $entries = scandir($this->tempDir);
+    if ($entries === false) {
+        throw new RuntimeException('Unable to list compression test fixture.');
+    }
+
+    foreach (array_diff($entries, ['.', '..']) as $item) {
         $path = $this->tempDir . DIRECTORY_SEPARATOR . $item;
         if (is_file($path)) {
             unlink($path);
@@ -43,6 +48,10 @@ afterEach(function () {
             RecursiveIteratorIterator::CHILD_FIRST,
         );
         foreach ($iterator as $item) {
+            if (!$item instanceof SplFileInfo) {
+                throw new RuntimeException('Unexpected filesystem iterator entry.');
+            }
+
             $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
         }
         rmdir($this->mountRoot);

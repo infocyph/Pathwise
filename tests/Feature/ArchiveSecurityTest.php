@@ -33,6 +33,10 @@ afterEach(function () {
         RecursiveIteratorIterator::CHILD_FIRST,
     );
     foreach ($iterator as $item) {
+        if (!$item instanceof SplFileInfo) {
+            throw new RuntimeException('Unexpected filesystem iterator entry.');
+        }
+
         if ($item->isLink() || $item->isFile()) {
             unlink($item->getPathname());
         } else {
