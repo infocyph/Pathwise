@@ -334,6 +334,7 @@ class DownloadProcessor
     private function isHiddenFile(string $path): bool
     {
         $location = preg_replace('/^[a-zA-Z0-9._-]+:\/\//', '', str_replace('\\', '/', $path)) ?? $path;
+
         return preg_match('~(?:^|/)\.(?!\.?(?:/|$))~D', $location) === 1;
     }
 
