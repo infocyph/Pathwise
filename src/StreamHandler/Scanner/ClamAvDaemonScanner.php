@@ -20,6 +20,9 @@ use Infocyph\Pathwise\StreamHandler\MalwareScanVerdict;
  */
 final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, MalwareScannerProviderInterface
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         private string $endpoint,
         private float $connectTimeoutSeconds = 2.0,
@@ -32,11 +35,17 @@ final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, Mal
         $this->validateConfiguration();
     }
 
+    #[\Override]
     public function providerId(): string
     {
         return 'clamav';
     }
 
+    /**
+     * @throws MalwareScannerException
+     * @throws \Throwable
+     */
+    #[\Override]
     public function scan(MalwareScanRequest $request): MalwareScanVerdict
     {
         if ($request->size > $this->maxStreamBytes) {
@@ -49,7 +58,7 @@ final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, Mal
         }
 
         $socket = null;
-        $deadline = hrtime(true) / 1_000_000_000 + $this->ioTimeoutSeconds;
+        $deadline = (float) hrtime(true) / 1_000_000_000.0 + $this->ioTimeoutSeconds;
 
         try {
             $socket = $this->connect($deadline);
@@ -67,18 +76,26 @@ final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, Mal
         }
     }
 
-    /** @param resource $socket */
+    /**
+     * @param resource $socket
+     *
+     * @throws MalwareScannerException
+     */
     private function assertTimeRemaining(mixed $socket, float $deadline): void
     {
         $remaining = $this->remainingSeconds($deadline);
         $seconds = (int) floor($remaining);
-        $microseconds = max(1, (int) (($remaining - $seconds) * 1_000_000));
+        $microseconds = max(1, (int) (($remaining - (float) $seconds) * 1_000_000.0));
         if (!stream_set_timeout($socket, $seconds, $microseconds)) {
             throw new MalwareScannerException('Unable to configure ClamAV socket timeout.');
         }
     }
 
-    /** @return resource */
+    /**
+     * @return resource
+     *
+     * @throws \Throwable|MalwareScannerException
+     */
     private function connect(float $deadline): mixed
     {
         $errorNumber = 0;
@@ -129,6 +146,9 @@ final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, Mal
         return is_string($packed) && ord($packed[0]) === 127;
     }
 
+    /**
+     * @throws MalwareScannerException
+     */
     private function parseResponse(string $response): MalwareScanVerdict
     {
         $response = trim($response, "\0\r\n \t");
@@ -145,7 +165,11 @@ final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, Mal
         throw new MalwareScannerException('ClamAV returned a scan error or unsupported response.');
     }
 
-    /** @param resource $socket */
+    /**
+     * @param resource $socket
+     *
+     * @throws MalwareScannerException
+     */
     private function readResponse(mixed $socket, float $deadline): string
     {
         $response = '';
@@ -178,6 +202,8 @@ final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, Mal
     /**
      * @param resource $socket
      * @param int<1, max> $readLength
+     *
+     * @throws MalwareScannerException
      */
     private function readResponseChunk(mixed $socket, int $readLength): ?string
     {
@@ -189,9 +215,12 @@ final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, Mal
         return $chunk;
     }
 
+    /**
+     * @throws MalwareScannerException
+     */
     private function remainingSeconds(float $deadline): float
     {
-        $remaining = $deadline - hrtime(true) / 1_000_000_000;
+        $remaining = $deadline - (float) hrtime(true) / 1_000_000_000.0;
         if ($remaining <= 0) {
             throw new MalwareScannerException('ClamAV operation timed out.');
         }
@@ -199,11 +228,18 @@ final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, Mal
         return $remaining;
     }
 
-    /** @param resource $socket */
+    /**
+     * @param resource $socket
+     * @param false|string $chunk
+     *
+     * @psalm-param ''|false $chunk
+     *
+     * @throws MalwareScannerException
+     */
     private function responseReadEnded(mixed $socket, mixed $chunk): bool
     {
         $metadata = stream_get_meta_data($socket);
-        if ($metadata['timed_out']) {
+        if (!empty($metadata['timed_out'])) {
             throw new MalwareScannerException('ClamAV response timed out.');
         }
         if (!is_string($chunk)) {
@@ -216,6 +252,8 @@ final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, Mal
     /**
      * @param resource $input
      * @param resource $socket
+     *
+     * @throws MalwareScannerException
      */
     private function sendScanInput(mixed $input, mixed $socket, float $deadline): void
     {
@@ -240,12 +278,18 @@ final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, Mal
         }
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function validateConfiguration(): void
     {
         $this->validateLimits();
         $this->validateEndpoint();
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function validateEndpoint(): void
     {
         if ($this->endpoint === '' || str_contains($this->endpoint, "\0")) {
@@ -277,6 +321,9 @@ final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, Mal
         }
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function validateLimits(): void
     {
         if (
@@ -300,7 +347,11 @@ final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, Mal
         }
     }
 
-    /** @param resource $stream */
+    /**
+     * @param resource $stream
+     *
+     * @throws MalwareScannerException
+     */
     private function writeFully(mixed $stream, string $payload, float $deadline): void
     {
         $offset = 0;
@@ -311,7 +362,7 @@ final readonly class ClamAvDaemonScanner implements MalwareScannerInterface, Mal
             $written = fwrite($stream, substr($payload, $offset));
             if (!is_int($written) || $written < 1) {
                 $metadata = stream_get_meta_data($stream);
-                if ($metadata['timed_out']) {
+                if (!empty($metadata['timed_out'])) {
                     throw new MalwareScannerException('ClamAV request timed out.');
                 }
 

@@ -115,7 +115,11 @@ test('it sets file permissions', function () {
             ->and(is_writable($this->filePath))->toBeTrue();
     } else {
         // On Unix-based systems, check specific octal permissions.
-        expect(fileperms($this->filePath) & 0777)->toBe(0644);
+        $permissions = fileperms($this->filePath);
+        if ($permissions === false) {
+            throw new RuntimeException('Unable to read fixture permissions.');
+        }
+        expect($permissions & 0777)->toBe(0644);
     }
 });
 

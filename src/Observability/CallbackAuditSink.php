@@ -15,6 +15,7 @@ final readonly class CallbackAuditSink implements AuditSink
         $this->callback = $callback(...);
     }
 
+    #[\Override]
     public function write(array $record): void
     {
         ($this->callback)($record);

@@ -25,7 +25,7 @@ afterEach(function () {
         return;
     }
 
-    foreach (scandir($this->retentionDir) ?: [] as $item) {
+    foreach (($entries = scandir($this->retentionDir)) === false ? [] : $entries as $item) {
         if ($item === '.' || $item === '..') {
             continue;
         }
@@ -37,7 +37,7 @@ afterEach(function () {
     rmdir($this->retentionDir);
 
     if (is_dir($this->mountRoot)) {
-        foreach (scandir($this->mountRoot) ?: [] as $item) {
+        foreach (($entries = scandir($this->mountRoot)) === false ? [] : $entries as $item) {
             if ($item === '.' || $item === '..') {
                 continue;
             }
@@ -51,12 +51,10 @@ afterEach(function () {
 });
 
 test('it keeps only latest files when keepLast is set', function () {
-    $files = [];
     for ($i = 0; $i < 3; $i++) {
         $path = $this->retentionDir . DIRECTORY_SEPARATOR . "file_{$i}.txt";
         file_put_contents($path, "v{$i}");
         touch($path, time() - (10 - $i));
-        $files[] = $path;
     }
 
     $report = RetentionManager::apply($this->retentionDir, keepLast: 2);

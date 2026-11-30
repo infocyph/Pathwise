@@ -12,6 +12,7 @@ final class FallbackOwnershipResolver implements OwnershipResolverInterface
      * @param string $path The file path.
      * @return string|null The username, or null if the file doesn't exist.
      */
+    #[\Override]
     public function getLastModifiedBy(string $path): ?string
     {
         if (!file_exists($path)) {
@@ -29,6 +30,7 @@ final class FallbackOwnershipResolver implements OwnershipResolverInterface
      * @param string $path The file path.
      * @return array{owner: ?string, group: ?string}|null Array with 'owner' and 'group' keys, or null if the file doesn't exist.
      */
+    #[\Override]
     public function getOwnershipDetails(string $path): ?array
     {
         if (!file_exists($path)) {

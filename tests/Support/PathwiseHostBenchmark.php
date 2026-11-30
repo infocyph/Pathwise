@@ -4,30 +4,35 @@ declare(strict_types=1);
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
-$source = $argv[1] ?? '';
-$iterations = (int) ($argv[2] ?? 2000);
-if (!is_dir($source) || $iterations < 200) {
-    throw new RuntimeException('Benchmark expects an existing Pathwise source tree and at least 200 requests.');
+// The launcher selects a trusted checkout through the child process working directory.
+$source = getcwd();
+$iterations = (int) ($argv[1] ?? 2000);
+if ($source === false || !is_dir($source . '/StreamHandler') || $iterations < 200) {
+    throw new RuntimeException('Benchmark expects a Pathwise source working directory and at least 200 requests.');
 }
-
-$source = realpath($source);
-if (!is_string($source)) {
-    throw new RuntimeException('Unable to resolve benchmark source.');
-}
+$sourcePrefix = rtrim($source, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
 // Prepend a strict source loader: an optimized Composer class map must never select the other revision.
-spl_autoload_register(static function (string $class) use ($source): void {
-    $prefix = 'Infocyph\\Pathwise\\';
+$prefix = 'Infocyph\\Pathwise\\';
+$sourceLoader = new Composer\Autoload\ClassLoader();
+$sourceLoader->setPsr4($prefix, $sourcePrefix);
+spl_autoload_register(static function (string $class) use ($prefix, $sourcePrefix, $sourceLoader): void {
     if (!str_starts_with($class, $prefix)) {
         return;
     }
-    $file = $source . DIRECTORY_SEPARATOR . str_replace('\\', DIRECTORY_SEPARATOR, substr($class, strlen($prefix))) . '.php';
-    if (!is_file($file)) {
+    $candidate = $sourceLoader->findFile($class);
+    $file = $candidate === false ? false : realpath($candidate);
+    if ($file === false || !str_starts_with($file, $sourcePrefix) || !is_file($file)) {
         throw new RuntimeException("Selected Pathwise revision has no class: {$class}");
     }
-    require $file;
+    $sourceLoader->addClassMap([$class => $file]);
+    $sourceLoader->loadClass($class);
 }, true, true);
 
-/** @return array<string, array{file: string, sha256: string}> */
+/**
+ * @return array<string, array{file: string, sha256: string}>
+ *
+ * @throws RuntimeException
+ */
 function benchmarkSources(string $source): array
 {
     $result = [];
@@ -50,7 +55,7 @@ function benchmarkSources(string $source): array
     return $result;
 }
 
-if (($argv[3] ?? '') === '--verify-source') {
+if (($argv[2] ?? '') === '--verify-source') {
     class_exists(\Infocyph\Pathwise\StreamHandler\DownloadProcessor::class);
     class_exists(\Infocyph\Pathwise\StreamHandler\PublicFileResolver::class);
     fwrite(STDOUT, json_encode(benchmarkSources($source), JSON_THROW_ON_ERROR) . "\n");
@@ -68,9 +73,20 @@ use Infocyph\Runwire\RuntimeOptions;
 use Infocyph\Runwire\Runtime\Enum\RuntimeDriver;
 use Infocyph\Runwire\Server;
 
-$root = ($argv[3] ?? '') === '--serve'
-    ? ($argv[7] ?? throw new RuntimeException('HTTP benchmark requires an owned fixture root.'))
-    : sys_get_temp_dir() . '/pathwise-perf-' . bin2hex(random_bytes(6));
+$serving = ($argv[2] ?? '') === '--serve';
+$root = sys_get_temp_dir() . '/pathwise-perf-' . bin2hex(random_bytes(6));
+if ($serving) {
+    $hostId = (int) ($argv[6] ?? 0);
+    $port = (int) ($argv[3] ?? 0);
+    if ($hostId < 1 || $port < 1 || $port > 65_535) {
+        throw new RuntimeException('HTTP benchmark requires an owned fixture ID and a valid port.');
+    }
+    $parent = sys_get_temp_dir() . '/pathwise-load-' . $hostId;
+    if (!is_dir($parent) || is_link($parent)) {
+        throw new RuntimeException('HTTP benchmark fixture directory is unavailable.');
+    }
+    $root = $parent . '/fixture';
+}
 mkdir($root . '/public/assets', 0700, true);
 $content = str_repeat('matched-pathwise-download-', 32);
 file_put_contents($root . '/public/assets/fixture.txt', $content);
@@ -79,11 +95,11 @@ try {
     $download = new DownloadProcessor();
     $download->setAllowedRoots([$root . '/public']);
     $publicFiles = new PublicFileResolver();
-    if (($argv[3] ?? '') === '--serve') {
+    if ($serving) {
         file_put_contents($root . '/public/assets/large.bin', str_repeat('0123456789abcdef', 16_384));
         class_exists(\Infocyph\Pathwise\StreamHandler\PublicFileResolver::class);
         $loadedSources = benchmarkSources($source);
-        $bound = ($argv[6] ?? 'unbound') === 'bound';
+        $bound = ($argv[5] ?? 'unbound') === 'bound';
         $handler = static function (HttpRequest $incoming, ResponseWriterInterface $writer) use ($download, $publicFiles, $root, $source, $loadedSources, $bound): void {
             if ($incoming->target === '/ready') {
                 $writer->end(json_encode(['pid' => getmypid(), 'selected_source' => $source, 'loaded_sources' => $loadedSources], JSON_THROW_ON_ERROR));
@@ -117,7 +133,7 @@ try {
             }
         };
         Runtime::create(new RuntimeOptions(driver: RuntimeDriver::NATIVE))
-            ->listen(Server::http($argv[4], $handler)->withWorkers((int) ($argv[5] ?? 2)))
+            ->listen(Server::http('127.0.0.1:' . $port, $handler)->withWorkers((int) ($argv[4] ?? 2)))
             ->run();
 
         return;
@@ -143,15 +159,15 @@ try {
     for ($i = 0; $i < $iterations; $i++) {
         $latencies[] = $sample();
     }
-    $elapsed = (hrtime(true) - $started) / 1_000_000_000;
+    $elapsed = ((float) hrtime(true) - (float) $started) / 1_000_000_000.0;
     sort($latencies, SORT_NUMERIC);
-    $index = static fn(float $percent): int => min($iterations - 1, (int) ceil(($percent / 100) * $iterations) - 1);
-    $memoryStatus = file_get_contents('/proc/self/status') ?: '';
-    preg_match('/^VmHWM:\\s+(\\d+)\\s+kB/m', $memoryStatus, $rssMatches);
+    $index = static fn(float $percent): int => min($iterations - 1, (int) ceil(($percent / 100.0) * (float) $iterations) - 1);
+    $memoryStatus = file_get_contents('/proc/self/status');
+    preg_match('/^VmHWM:\\s+(\\d+)\\s+kB/m', is_string($memoryStatus) ? $memoryStatus : '', $rssMatches);
     $report = [
         'requests' => $iterations,
         'seconds' => $elapsed,
-        'rpm' => 60.0 * $iterations / $elapsed,
+        'rpm' => 60.0 * (float) $iterations / $elapsed,
         'median_ms' => $latencies[$index(50.0)],
         'p95_ms' => $latencies[$index(95.0)],
         'p99_ms' => $latencies[$index(99.0)],

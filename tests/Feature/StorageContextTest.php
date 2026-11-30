@@ -10,6 +10,9 @@ use League\Flysystem\Filesystem;
 use League\Flysystem\FilesystemOperator;
 use League\Flysystem\Local\LocalFilesystemAdapter;
 
+/**
+ * @throws RuntimeException
+ */
 function storageContextTempDirectory(string $prefix): string
 {
     $directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $prefix . bin2hex(random_bytes(8));

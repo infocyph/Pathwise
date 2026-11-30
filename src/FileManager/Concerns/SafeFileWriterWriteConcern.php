@@ -16,6 +16,7 @@ trait SafeFileWriterWriteConcern
      * Write content and verify checksum against the persisted file.
      *
      * @throws FileAccessException
+     * @throws \ValueError
      */
     public function writeAndVerify(string $content, string $algorithm = 'sha256'): self
     {
@@ -44,17 +45,27 @@ trait SafeFileWriterWriteConcern
         return $this;
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
     public function writeBinary(string $data): int
     {
         return $this->performWrite('binary', fn(): int|false => $this->writeBinaryData($data));
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
     public function writeCharacters(string $characters): int
     {
         return $this->performWrite('characters', fn(): int|false => $this->writeBinaryData($characters));
     }
 
-    /** @param list<string|int|float|bool|null> $row */
+    /**
+     * @param list<string|int|float|bool|null> $row
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
     public function writeCsv(array $row, string $separator = ',', string $enclosure = '"', string $escape = '\\'): int
     {
         return $this->performWrite('csv', fn(): int|false => $this->writeCsvRow($row, $separator, $enclosure, $escape));
@@ -63,6 +74,8 @@ trait SafeFileWriterWriteConcern
     /**
      * @param list<string|int|float|bool|null> $data
      * @param list<int> $widths
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
      */
     public function writeFixedWidth(array $data, array $widths): int
     {
@@ -73,32 +86,52 @@ trait SafeFileWriterWriteConcern
         return $this->performWrite('fixed-width', fn(): int|false => $this->writeFixedWidthData($data, $widths));
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
     public function writeJson(mixed $data, bool $prettyPrint = false): int
     {
         return $this->performWrite('json', fn(): int|false => $this->writeJsonEncodedLine($data, $prettyPrint));
     }
 
-    /** @param array<int|string, mixed> $data */
+    /**
+     * @param array<int|string, mixed> $data
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
     public function writeJsonArray(array $data, bool $prettyPrint = false): int
     {
         return $this->performWrite('json-array', fn(): int|false => $this->writeJsonEncodedLine($data, $prettyPrint));
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
     public function writeLine(string $content): int
     {
         return $this->performWrite('line', fn(): int|false => $this->writeLineData($content));
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
     public function writeMatchingLine(string $content, string $pattern): int
     {
         return $this->performWrite('matching-line', fn(): int|false => $this->writeMatchingLineData($content, $pattern));
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
     public function writeSerialized(mixed $data): int
     {
         return $this->performWrite('serialized', fn(): int|false => $this->writeSerializedData($data));
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\MissingExtensionException
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
     public function writeXml(SimpleXMLElement $element): int
     {
         if (!extension_loaded('simplexml')) {
@@ -108,7 +141,11 @@ trait SafeFileWriterWriteConcern
         return $this->performWrite('xml', fn(): int|false => $this->writeXmlData($element));
     }
 
-    /** @param callable(): (int|false) $write */
+    /**
+     * @param callable(): (int|false) $write
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
+     */
     private function performWrite(string $type, callable $write): int
     {
         $this->initiate($this->append ? 'a' : 'w');
@@ -154,7 +191,10 @@ trait SafeFileWriterWriteConcern
      * The write count is incremented after writing the data.
      *
      * @param string $data The binary data to write.
+     *
      * @return int|false The number of bytes written, or false on failure.
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
      */
     private function writeBinaryData(string $data): int|false
     {
@@ -174,7 +214,10 @@ trait SafeFileWriterWriteConcern
      * @param string $separator The character used to separate fields. Defaults to ','.
      * @param string $enclosure The character used to enclose fields. Defaults to '"'.
      * @param string $escape The character used to escape special characters. Defaults to '\\'.
+     *
      * @return int|false The number of bytes written, or false on failure.
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
      */
     private function writeCsvRow(
         array $row,
@@ -240,7 +283,10 @@ trait SafeFileWriterWriteConcern
      * The write count is incremented after writing the data.
      *
      * @param string $content The content to write to the file.
+     *
      * @return int|false The number of bytes written, or false on failure.
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\FileAccessException
      */
     private function writeLineData(string $content): int|false
     {

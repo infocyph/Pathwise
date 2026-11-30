@@ -12,6 +12,7 @@
     "require": {
         "php": ">=8.4",
         "ext-fileinfo": "*",
+        "ext-filter": "*",
         "league/flysystem": "^3.36",
         "league/flysystem-local": "^3.35.3",
         "psr/log": "^3.0.2"

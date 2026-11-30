@@ -204,6 +204,7 @@ final readonly class FileJobQueue
             $job['reservedAt'] = time();
             $data['processing'][$index] = $job;
 
+            /** @psalm-var QueueState $data The index replaces an existing job without changing list keys. */
             return [$data, $this->reservationFromJob($job)];
         });
     }
@@ -313,18 +314,13 @@ final readonly class FileJobQueue
         if (($decoded['version'] ?? null) !== self::STATE_VERSION) {
             throw new QueueException('Queue state version is missing or unsupported.');
         }
+        $state = ['version' => self::STATE_VERSION];
         foreach (['pending', 'processing', 'failed'] as $bucket) {
             if (!array_key_exists($bucket, $decoded)) {
                 throw new QueueException("Queue state is missing the {$bucket} bucket.");
             }
+            $state[$bucket] = $this->normalizeJobList($decoded[$bucket], $bucket);
         }
-
-        $state = [
-            'version' => self::STATE_VERSION,
-            'pending' => $this->normalizeJobList($decoded['pending'], 'pending'),
-            'processing' => $this->normalizeJobList($decoded['processing'], 'processing'),
-            'failed' => $this->normalizeJobList($decoded['failed'], 'failed'),
-        ];
         if ($this->jobCount($state) > $this->maxJobs) {
             throw new QueueException('Queue exceeds the configured job-count limit.');
         }
@@ -556,6 +552,7 @@ final readonly class FileJobQueue
 
     /**
      * @param QueueState $data
+     * @return int<0, max>
      * @throws QueueException
      */
     private function processingIndexForLease(array $data, QueueReservation $reservation): int

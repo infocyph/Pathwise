@@ -22,29 +22,34 @@ final class NativeOperationsAdapter
 
     public static function canUseNativeDirectoryCopy(): bool
     {
-        return NativeCommandRunner::commandExists('rsync');
+        return BoundedProcess::commandExists('rsync');
     }
 
     public static function canUseNativeFileCopy(): bool
     {
-        return NativeCommandRunner::commandExists('cp');
+        return BoundedProcess::commandExists('cp');
     }
 
     public static function canUseNativeSearch(): bool
     {
-        return NativeCommandRunner::commandExists('grep');
+        return BoundedProcess::commandExists('grep');
     }
 
     public static function canUseNativeZipCompression(): bool
     {
-        return NativeCommandRunner::commandExists('zip');
+        return BoundedProcess::commandExists('zip');
     }
 
     public static function canUseNativeZipDecompression(): bool
     {
-        return NativeCommandRunner::commandExists('unzip');
+        return BoundedProcess::commandExists('unzip');
     }
 
+    /**
+     * @throws CompressionException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     public static function compressToZip(
         string $source,
         string $zipPath,
@@ -52,7 +57,7 @@ final class NativeOperationsAdapter
     ): NativeExecutionResult {
         $source = PathHelper::toAbsolutePath(PathHelper::normalize($source));
         $zipPath = PathHelper::toAbsolutePath(PathHelper::normalize($zipPath));
-        if (!NativeCommandRunner::commandExists('zip')) {
+        if (!BoundedProcess::commandExists('zip')) {
             return self::unsupportedResult();
         }
         self::assertZipSourceWithoutLinks($source);
@@ -81,7 +86,7 @@ final class NativeOperationsAdapter
     ): NativeExecutionResult {
         $source = PathHelper::normalize($source);
         $destination = PathHelper::normalize($destination);
-        if (!NativeCommandRunner::commandExists('rsync')) {
+        if (!BoundedProcess::commandExists('rsync')) {
             return self::unsupportedResult();
         }
 
@@ -103,7 +108,7 @@ final class NativeOperationsAdapter
         $source = PathHelper::normalize($source);
         $destination = PathHelper::normalize($destination);
 
-        return NativeCommandRunner::commandExists('cp')
+        return BoundedProcess::commandExists('cp')
             ? self::run(['cp', '-f', '--', $source, $destination], limits: $limits)
             : self::unsupportedResult();
     }
@@ -116,7 +121,7 @@ final class NativeOperationsAdapter
         $zipPath = PathHelper::normalize($zipPath);
         $destination = PathHelper::normalize($destination);
 
-        return NativeCommandRunner::commandExists('unzip')
+        return BoundedProcess::commandExists('unzip')
             ? self::run(['unzip', '-q', '-o', $zipPath, '-d', $destination], limits: $limits)
             : self::unsupportedResult();
     }
@@ -126,11 +131,14 @@ final class NativeOperationsAdapter
         string $term,
         ?NativeExecutionLimits $limits = null,
     ): NativeExecutionResult {
-        return NativeCommandRunner::commandExists('grep')
+        return BoundedProcess::commandExists('grep')
             ? self::run(['grep', '-i', '-F', '--', $term, PathHelper::normalize($path)], limits: $limits)
             : self::unsupportedResult();
     }
 
+    /**
+     * @throws CompressionException
+     */
     private static function assertZipSourceWithoutLinks(string $source): void
     {
         if (is_link($source)) {
@@ -157,7 +165,7 @@ final class NativeOperationsAdapter
         ?string $workingDirectory = null,
         ?NativeExecutionLimits $limits = null,
     ): NativeExecutionResult {
-        return NativeCommandRunner::run($command, $workingDirectory, $limits);
+        return BoundedProcess::run($command, $workingDirectory, $limits);
     }
 
     private static function unsupportedResult(): NativeExecutionResult

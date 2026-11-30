@@ -169,7 +169,9 @@ test('owned transfer streams close on success and failure', function (bool $clos
 
         /**
          * @param resource $contents
+         *
          * @throws RuntimeException
+         * @throws \League\Flysystem\FilesystemException
          */
         #[\Override]
         public function writeStream(string $path, $contents, Config $config): void
@@ -298,7 +300,12 @@ test('failed staged publications are not replayed or reported as successful', fu
             parent::__construct($root);
         }
 
-        /** @param resource $contents */
+        /**
+         * @param resource $contents
+         *
+         * @throws RuntimeException
+         * @throws \League\Flysystem\FilesystemException
+         */
         #[\Override]
         public function writeStream(string $path, $contents, Config $config): void
         {

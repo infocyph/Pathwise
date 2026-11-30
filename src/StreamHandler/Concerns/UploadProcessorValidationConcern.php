@@ -31,6 +31,9 @@ trait UploadProcessorValidationConcern
      * Get a unique destination for the uploaded file.
      *
      * @throws UploadException
+     * @throws \League\Flysystem\FilesystemException|\League\Flysystem\UnableToCreateDirectory
+     * @throws \InvalidArgumentException
+     * @throws \RuntimeException
      */
     private function buildDestination(string $fileName): string
     {
@@ -80,6 +83,7 @@ trait UploadProcessorValidationConcern
 
     /**
      * @throws UploadException
+     * @throws \RuntimeException
      */
     private function copyStorageInspectionInput(
         string $filePath,
@@ -113,6 +117,11 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\League\Flysystem\UnableToDeleteFile
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function deleteIncomingFile(string $path): void
     {
         if ($this->storageFileExists($path)) {
@@ -120,7 +129,13 @@ trait UploadProcessorValidationConcern
         }
     }
 
-    /** Ensure the upload directory exists. */
+    /**
+     * Ensure the upload directory exists.
+     *
+     * @throws \League\Flysystem\FilesystemException|\League\Flysystem\UnableToCreateDirectory
+     * @throws \InvalidArgumentException
+     * @throws \RuntimeException
+     */
     private function ensureUploadDirectoryExists(): void
     {
         // Validate local context containment before any adapter mutation.
@@ -132,6 +147,9 @@ trait UploadProcessorValidationConcern
 
     /**
      * @throws UploadException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \InvalidArgumentException
+     * @throws \RuntimeException
      */
     private function finalizeIncomingFile(string $source, string $extension): string
     {
@@ -179,6 +197,9 @@ trait UploadProcessorValidationConcern
      * Get the MIME type of a file.
      *
      * @throws UploadException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private function getFileMimeType(string $filePath): string
     {
@@ -250,6 +271,8 @@ trait UploadProcessorValidationConcern
 
     /**
      * @throws UploadException
+     * @throws \InvalidArgumentException|\League\Flysystem\FilesystemException|\League\Flysystem\UnableToWriteFile|\League\Flysystem\UnableToDeleteFile
+     * @throws \RuntimeException
      */
     private function moveIncomingFile(string $source, string $destination): void
     {
@@ -366,7 +389,9 @@ trait UploadProcessorValidationConcern
 
     /**
      * @return array{string, bool}
+     *
      * @throws UploadException
+     * @throws \InvalidArgumentException
      */
     private function prepareImagePathForInspection(string $filePath, int $expectedSize): array
     {
@@ -394,13 +419,13 @@ trait UploadProcessorValidationConcern
         return [$tempFile, true];
     }
 
+    /**
+     * @throws \RuntimeException
+     */
     private function readHeaderBytes(string $filePath, int $length): ?string
     {
         $length = max(1, $length);
         $stream = $this->storageReadStream($filePath);
-        if (!is_resource($stream)) {
-            return null;
-        }
 
         try {
             $bytes = fread($stream, $length);
@@ -424,6 +449,7 @@ trait UploadProcessorValidationConcern
 
     /**
      * @throws UploadException
+     * @throws \Throwable
      */
     private function scanForMalware(string $filePath, string $extension, int $expectedSize): void
     {
@@ -488,6 +514,10 @@ trait UploadProcessorValidationConcern
         $this->runSilently(static fn(): bool => unlink($path));
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \RuntimeException
+     */
     private function validateContentTypeIntegrity(string $filePath, string $fileType, string $extension): void
     {
         if (!$this->strictContentTypeValidation) {
@@ -604,6 +634,10 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileSizeExceededException|\Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \Throwable
+     */
     private function validateFinalizedUpload(string $destination): void
     {
         $extension = pathinfo($destination, PATHINFO_EXTENSION);
@@ -614,6 +648,7 @@ trait UploadProcessorValidationConcern
      * Validate image dimensions.
      *
      * @throws UploadException
+     * @throws \InvalidArgumentException
      */
     private function validateImageDimensions(string $filePath, int $expectedSize): void
     {
@@ -642,6 +677,7 @@ trait UploadProcessorValidationConcern
 
     /**
      * @throws UploadException
+     * @throws \RuntimeException
      */
     private function validateMagicSignatureForExtension(string $filePath, string $extension): void
     {
@@ -699,6 +735,10 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileSizeExceededException|\Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \Throwable
+     */
     private function validateUploadedPayload(string $filePath, string $extension): string
     {
         $actualSize = $this->storageSize($filePath);

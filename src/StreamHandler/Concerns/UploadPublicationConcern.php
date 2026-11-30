@@ -13,6 +13,7 @@ trait UploadPublicationConcern
 {
     /**
      * @throws UploadException
+     * @throws \InvalidArgumentException
      */
     private function assertLocalPublicationTarget(string $destination): string
     {
@@ -63,6 +64,7 @@ trait UploadPublicationConcern
 
     /**
      * @throws UploadException
+     * @throws \InvalidArgumentException
      */
     private function commitLocalPublication(
         string $source,
@@ -95,6 +97,7 @@ trait UploadPublicationConcern
 
     /**
      * @throws UploadException
+     * @throws \RuntimeException
      */
     private function copyLocalPublicationStage(string $source, string $temporary, int $sourceSize, bool &$stageOwned): void
     {
@@ -149,6 +152,7 @@ trait UploadPublicationConcern
      * @throws \League\Flysystem\FilesystemException
      * @throws \League\Flysystem\UnableToMoveFile
      * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private function moveStoragePath(string $source, string $destination): void
     {
@@ -177,6 +181,7 @@ trait UploadPublicationConcern
     {
         try {
             $stream = $this->storageReadStream($path);
+
             try {
                 $hash = hash_init('sha256');
                 if (hash_update_stream($hash, $stream) !== $expectedSize || !feof($stream)) {
@@ -240,6 +245,11 @@ trait UploadPublicationConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \InvalidArgumentException
+     * @throws \RuntimeException
+     */
     private function publishIncomingFile(string $source, string $destination): void
     {
         $directDestination = $this->storageDirectLocalPath($destination);
@@ -255,6 +265,7 @@ trait UploadPublicationConcern
 
     /**
      * @throws UploadException
+     * @throws \RuntimeException|\InvalidArgumentException
      */
     private function publishLocalUpload(string $source, string $destination): void
     {
@@ -292,6 +303,7 @@ trait UploadPublicationConcern
 
     /**
      * @throws UploadException
+     * @throws \InvalidArgumentException
      */
     private function securePublishedDirectory(string $path): void
     {
@@ -318,6 +330,7 @@ trait UploadPublicationConcern
 
     /**
      * @throws UploadException
+     * @throws \InvalidArgumentException
      */
     private function secureUploadStagingDirectory(string $path): void
     {
@@ -333,6 +346,7 @@ trait UploadPublicationConcern
 
     /**
      * @throws UploadException
+     * @throws \InvalidArgumentException
      */
     private function secureUploadStagingFile(string $path): void
     {

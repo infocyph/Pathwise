@@ -35,8 +35,8 @@ test('it provides path-bound file accessors', function (): void {
         ->and($entry->path())->toBe($filePath)
         ->and($content)->toContain("line-1\n")
         ->and($content)->toContain('line-2')
-        ->and(trim((string) ($lines[0] ?? '')))->toBe('line-1')
-        ->and(trim((string) ($lines[1] ?? '')))->toBe('line-2')
+        ->and(trim($lines[0] ?? ''))->toBe('line-1')
+        ->and(trim($lines[1] ?? ''))->toBe('line-2')
         ->and($entry->metadata())->toBeArray();
 });
 

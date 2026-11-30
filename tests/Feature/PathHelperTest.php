@@ -43,7 +43,11 @@ test('it checks if path is absolute', function () {
 // Test PathHelper::toAbsolutePath
 test('it converts a relative path to absolute', function () {
     $relativePath = 'relative/path';
-    $expectedPath = PathHelper::normalize(getcwd() . DIRECTORY_SEPARATOR . $relativePath);
+    $directory = getcwd();
+    if ($directory === false) {
+        throw new RuntimeException('Unable to resolve the test working directory.');
+    }
+    $expectedPath = PathHelper::normalize($directory . DIRECTORY_SEPARATOR . $relativePath);
     expect(PathHelper::toAbsolutePath($relativePath))->toBe($expectedPath);
 });
 
@@ -149,11 +153,13 @@ test('it creates a temporary directory', function () {
 
 test('it confines temporary directories to the system temp directory', function () {
     $tempDir = PathHelper::createTempDirectory('../unsafe/prefix_');
+    if (!is_string($tempDir)) {
+        throw new RuntimeException('Unable to create the temporary test fixture.');
+    }
 
-    expect($tempDir)->toBeString()
-        ->and(dirname((string) $tempDir))->toBe(PathHelper::normalize(sys_get_temp_dir()))
-        ->and(basename((string) $tempDir))->not->toContain('/')
+    expect(dirname($tempDir))->toBe(PathHelper::normalize(sys_get_temp_dir()))
+        ->and(basename($tempDir))->not->toContain('/')
         ->not->toContain('\\');
 
-    rmdir((string) $tempDir);
+    rmdir($tempDir);
 });

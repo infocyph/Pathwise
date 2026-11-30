@@ -15,6 +15,7 @@ use Infocyph\Pathwise\StreamHandler\Concerns\StorageContextRoutingConcern;
 use Infocyph\Pathwise\Utils\ExtensionPolicy;
 use Infocyph\Pathwise\Utils\PathHelper;
 
+/** @api */
 class DownloadProcessor
 {
     use RunwireScopedConcern;
@@ -47,9 +48,12 @@ class DownloadProcessor
      * @param string $path The file path to download.
      * @param string|null $downloadName The desired download filename (null to use original).
      * @param string|null $rangeHeader The HTTP Range header value (null for no range).
+     *
      * @throws DownloadException If the file is hidden and blocked.
      * @throws FileNotFoundException If the file doesn't exist.
      * @throws FileSizeExceededException If the file exceeds max download size.
+     * @throws \InvalidArgumentException
+     * @throws \LogicException|\Throwable|\League\Flysystem\FilesystemException
      */
     public function prepareDownload(
         string $path,
@@ -137,6 +141,8 @@ class DownloadProcessor
      * Set the chunk size for streaming downloads.
      *
      * @param int $chunkSize The chunk size in bytes.
+     *
+     * @throws DownloadException
      */
     public function setChunkSize(int $chunkSize): void
     {
@@ -187,6 +193,8 @@ class DownloadProcessor
      * Set the maximum allowed download size.
      *
      * @param int $maxDownloadSize The maximum size in bytes, or 0 for unlimited.
+     *
+     * @throws DownloadException
      */
     public function setMaxDownloadSize(int $maxDownloadSize = 0): void
     {
@@ -214,6 +222,10 @@ class DownloadProcessor
      * disposed before exhaustion.
      *
      * @return \Generator<int, string, mixed, void>
+     *
+     * @throws DownloadException
+     * @throws FileSizeExceededException|\RuntimeException
+     * @throws \LogicException|\Throwable|FileNotFoundException
      */
     public function streamChunks(DownloadPreparation $preparation): \Generator
     {
@@ -225,9 +237,6 @@ class DownloadProcessor
         }
 
         $inputStream = $this->storageReadStream($path);
-        if (!is_resource($inputStream)) {
-            throw new DownloadException('Unable to open input stream for download.');
-        }
 
         try {
             $this->seekStreamToOffset($inputStream, $preparation->range->start ?? 0);
@@ -254,7 +263,11 @@ class DownloadProcessor
      * @param mixed $outputStream The output stream resource to write to.
      * @param string|null $downloadName The desired download filename (null to use original).
      * @param string|null $rangeHeader The HTTP Range header value (null for no range).
+     *
      * @throws DownloadException If the output stream is invalid or download fails.
+     * @throws FileNotFoundException|FileSizeExceededException
+     * @throws \InvalidArgumentException
+     * @throws \RuntimeException|\LogicException|\Throwable
      */
     public function streamDownload(
         string $path,
@@ -301,6 +314,9 @@ class DownloadProcessor
         return sprintf('W/"%x-%x-%s"', $size, $lastModified, $fingerprint);
     }
 
+    /**
+     * @throws DownloadException
+     */
     private function discardBytes(mixed $stream, int $bytes): void
     {
         if (!is_resource($stream)) {
@@ -416,6 +432,9 @@ class DownloadProcessor
         return $candidate;
     }
 
+    /**
+     * @throws DownloadException
+     */
     private function seekSilently(mixed $stream, int $offset, int $whence): int
     {
         if (!is_resource($stream)) {
@@ -431,6 +450,9 @@ class DownloadProcessor
         }
     }
 
+    /**
+     * @throws DownloadException
+     */
     private function seekStreamToOffset(mixed $stream, int $offset): void
     {
         if ($offset < 1) {
@@ -450,6 +472,9 @@ class DownloadProcessor
         $this->discardBytes($stream, $offset);
     }
 
+    /**
+     * @throws FileNotFoundException|DownloadException
+     */
     private function validateDownloadPath(string $path): void
     {
         if (!$this->storageFileExists($path)) {
@@ -465,6 +490,9 @@ class DownloadProcessor
         }
     }
 
+    /**
+     * @throws DownloadException
+     */
     private function validateExtension(string $extension): void
     {
         $normalized = $this->normalizeExtension($extension);
@@ -482,6 +510,10 @@ class DownloadProcessor
         ));
     }
 
+    /**
+     * @throws FileSizeExceededException|DownloadException
+     * @throws FileNotFoundException
+     */
     private function validatePreparedDownload(DownloadPreparation $preparation): string
     {
         $path = PathHelper::normalize($preparation->path);
@@ -519,6 +551,9 @@ class DownloadProcessor
         return $path;
     }
 
+    /**
+     * @throws DownloadException
+     */
     private function writeFully(mixed $stream, string $payload): int
     {
         if (!is_resource($stream)) {

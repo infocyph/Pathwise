@@ -12,6 +12,9 @@ use Infocyph\Pathwise\Utils\StreamTransferHelper;
 
 trait FsConcern
 {
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function doCopyFlysystemFileToLocal(string $sourcePath, string $localTarget): void
     {
         $this->doEnsureLocalDirectoryExists(dirname($localTarget));
@@ -32,6 +35,11 @@ trait FsConcern
         $this->doRunSilently(static fn(): bool => mkdir($path, 0755, true));
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function doLoadIgnorePatterns(string $source): void
     {
         $this->ignorePatterns = [];
@@ -57,6 +65,11 @@ trait FsConcern
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\CompressionException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function doLocalizeCompressionSource(string $source, ?string &$cleanupPath = null): string
     {
         $normalizedSource = PathHelper::normalize($source);
@@ -81,6 +94,12 @@ trait FsConcern
         throw new CompressionException("Source path does not exist: {$source}");
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function doLocalizeRemoteDirectorySource(string $normalizedSource, string $originalSource): string
     {
         $tempDir = PathHelper::createTempDirectory('pathwise_src_dir_');
@@ -94,6 +113,9 @@ trait FsConcern
         return $cleanupPath;
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function doLocalizeRemoteFileSource(string $normalizedSource, string $originalSource): string
     {
         $tempFile = tempnam(sys_get_temp_dir(), 'pathwise_src_');
@@ -118,6 +140,12 @@ trait FsConcern
         return array_any($patterns, fn($pattern) => fnmatch($pattern, $relativePath));
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function doMaterializeDirectoryToLocal(string $sourcePath, string $localDirectory): void
     {
         $base = $this->doResolveMaterializationBase($sourcePath);
@@ -140,6 +168,10 @@ trait FsConcern
         }
     }
 
+    /**
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function doResolveMaterializationBase(string $sourcePath): string
     {
         return FlysystemPathResolver::resolveDirectoryBase($sourcePath);
@@ -150,6 +182,9 @@ trait FsConcern
         return FlysystemPathResolver::relativePathFromItem($item, $base);
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function doResolveWorkingZipPath(bool $create): string
     {
         if (!$this->isRemotePath($this->zipFilePath)) {
@@ -184,12 +219,12 @@ trait FsConcern
         return $normalizedTemp;
     }
 
-    private function doRunSilently(callable $operation): mixed
+    private function doRunSilently(callable $operation): void
     {
         set_error_handler(static fn(): bool => true);
 
         try {
-            return $operation();
+            $operation();
         } finally {
             restore_error_handler();
         }
@@ -229,7 +264,7 @@ trait FsConcern
 
         foreach ([$this->excludePatterns, $this->ignorePatterns] as $patterns) {
             foreach ($patterns as $pattern) {
-                $pattern = trim((string) $pattern);
+                $pattern = trim($pattern);
                 if ($pattern === '') {
                     continue;
                 }
@@ -242,6 +277,9 @@ trait FsConcern
         return true;
     }
 
+    /**
+     * @throws \Throwable
+     */
     private function doSyncWorkingZipIfNeeded(): void
     {
         StreamTransferHelper::syncLocalFileToPathOrThrow(

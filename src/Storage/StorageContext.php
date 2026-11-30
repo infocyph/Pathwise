@@ -31,6 +31,8 @@ final class StorageContext
     /**
      * @param array<array-key, mixed> $configurations
      * @param array<array-key, mixed> $drivers Custom driver factories returning FilesystemOperator instances.
+     *
+     * @throws \InvalidArgumentException
      */
     public function __construct(array $configurations, string $defaultFilesystem, array $drivers = [])
     {
@@ -68,7 +70,11 @@ final class StorageContext
         $this->drivers = $this->normalizeDrivers($drivers);
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * @return array<string, mixed>
+     *
+     * @throws \InvalidArgumentException
+     */
     public function configuration(?string $name = null): array
     {
         return $this->configurations[$this->resolveName($name)];
@@ -79,6 +85,9 @@ final class StorageContext
         return $this->defaultFilesystem;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function filesystem(?string $name = null): FilesystemOperator
     {
         $resolved = $this->resolveName($name);
@@ -92,16 +101,25 @@ final class StorageContext
         return array_keys($this->configurations);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function hasDriver(string $name): bool
     {
         return isset($this->drivers[self::normalizeName($name)]);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function hasFilesystem(string $name): bool
     {
         return isset($this->configurations[self::normalizeName($name)]);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function isLocal(?string $name = null): bool
     {
         $configuration = $this->configuration($name);
@@ -113,6 +131,9 @@ final class StorageContext
             && $configuration['root'] !== '';
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function localPath(string $path = '', ?string $name = null): string
     {
         [$resolvedName, $location] = $this->resolveIdentity($path, $name);
@@ -140,6 +161,8 @@ final class StorageContext
 
     /**
      * Return a canonical context path without registering a process-global mount.
+     *
+     * @throws \InvalidArgumentException
      */
     public function path(string $path = '', ?string $name = null): string
     {
@@ -152,6 +175,8 @@ final class StorageContext
      * Resolve a logical path to its filesystem operator and adapter-relative location.
      *
      * @return array{FilesystemOperator, string}
+     *
+     * @throws \InvalidArgumentException
      */
     public function resolve(string $path = '', ?string $name = null): array
     {
@@ -160,6 +185,9 @@ final class StorageContext
         return [$this->filesystem($resolvedName), $location];
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function assertWindowsLocalSegments(string $location): void
     {
         if (PHP_OS_FAMILY !== 'Windows') {
@@ -184,7 +212,11 @@ final class StorageContext
             || preg_match('/^[a-zA-Z]:/', $path) === 1;
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * @return array<string, mixed>
+     *
+     * @throws \InvalidArgumentException
+     */
     private static function normalizeConfiguration(mixed $configuration): array
     {
         if (!is_array($configuration)) {
@@ -205,6 +237,9 @@ final class StorageContext
         return $normalized;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function normalizeLocation(string $location): string
     {
         $normalized = str_replace('\\', '/', trim($location));
@@ -223,6 +258,9 @@ final class StorageContext
         return implode('/', $segments);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function normalizeName(string $name): string
     {
         $normalized = strtolower(trim($name));
@@ -233,7 +271,11 @@ final class StorageContext
         return $normalized;
     }
 
-    /** @param array<string, mixed> $configuration */
+    /**
+     * @param array<string, mixed> $configuration
+     *
+     * @throws \InvalidArgumentException|\UnexpectedValueException
+     */
     private function createFilesystem(array $configuration): FilesystemOperator
     {
         $driver = $configuration['driver'] ?? null;
@@ -263,7 +305,10 @@ final class StorageContext
 
     /**
      * @param array<array-key, mixed> $drivers
+     *
      * @return array<string, callable(array<string, mixed>): mixed>
+     *
+     * @throws \InvalidArgumentException
      */
     private function normalizeDrivers(array $drivers): array
     {
@@ -294,7 +339,11 @@ final class StorageContext
         return $normalized;
     }
 
-    /** @return array{string, string} */
+    /**
+     * @return array{string, string}
+     *
+     * @throws \InvalidArgumentException
+     */
     private function resolveIdentity(string $path, ?string $name): array
     {
         $normalizedPath = str_replace('\\', '/', trim($path));
@@ -322,6 +371,9 @@ final class StorageContext
         return [$this->resolveName($name), self::normalizeLocation($normalizedPath)];
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function resolveName(?string $name): string
     {
         $resolved = $name === null || trim($name) === ''

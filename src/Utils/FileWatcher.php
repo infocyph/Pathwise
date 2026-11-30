@@ -55,7 +55,13 @@ final class FileWatcher
         return new SnapshotDiff($created, $modified, $deleted);
     }
 
-    /** @return SnapshotMap */
+    /**
+     * @return SnapshotMap
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws InvalidArgumentException
+     */
     public static function snapshot(string $path, bool $recursive = true): array
     {
         $normalized = PathHelper::normalize($path);
@@ -85,6 +91,10 @@ final class FileWatcher
         return self::snapshotLocal($normalized, $recursive);
     }
 
+    /**
+     * @throws InvalidArgumentException
+     * @throws \League\Flysystem\FilesystemException|\LogicException|\Throwable
+     */
     public static function watch(
         string $path,
         callable $onChange,
@@ -102,22 +112,22 @@ final class FileWatcher
 
         $execution?->checkpoint();
         $snapshot = self::snapshot($path, $recursive);
-        $endAt = hrtime(true) / 1_000_000_000 + $durationSeconds;
+        $endAt = (float) hrtime(true) / 1_000_000_000.0 + (float) $durationSeconds;
         $changeSets = 0;
 
         while (true) {
-            $remaining = $endAt - hrtime(true) / 1_000_000_000;
+            $remaining = $endAt - (float) hrtime(true) / 1_000_000_000.0;
             if ($remaining <= 0) {
                 break;
             }
 
-            $pause = min($intervalMilliseconds / 1_000, $remaining);
+            $pause = min((float) $intervalMilliseconds / 1_000.0, $remaining);
             if ($execution === null) {
-                usleep(max(1, (int) ($pause * 1_000_000)));
+                usleep(max(1, (int) ($pause * 1_000_000.0)));
             } else {
                 $execution->sleep($pause);
             }
-            if (hrtime(true) / 1_000_000_000 >= $endAt) {
+            if ((float) hrtime(true) / 1_000_000_000.0 >= $endAt) {
                 break;
             }
 
@@ -162,7 +172,13 @@ final class FileWatcher
         return $entries;
     }
 
-    /** @return SnapshotMap */
+    /**
+     * @return SnapshotMap
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws InvalidArgumentException
+     */
     private static function snapshotViaFlysystem(string $path, bool $recursive): array
     {
         $entries = [];

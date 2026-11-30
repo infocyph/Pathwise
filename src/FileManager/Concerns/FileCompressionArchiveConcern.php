@@ -24,6 +24,9 @@ use ZipArchive;
  */
 trait FileCompressionArchiveConcern
 {
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function addArchiveEntry(ZipArchive $zip, string $sourcePath, string $relativePath): void
     {
         $this->triggerHook('beforeAdd', $sourcePath, $relativePath);
@@ -44,6 +47,9 @@ trait FileCompressionArchiveConcern
         $this->triggerHook('afterAdd', $sourcePath, $relativePath);
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function addDirectoryEntriesToZip(string $path, ZipArchive $zip, string $baseDir): void
     {
         $relativePath = $this->getRelativePath($path, $baseDir);
@@ -69,6 +75,9 @@ trait FileCompressionArchiveConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function addFilesToZip(string $path, ZipArchive $zip, ?string $baseDir = null): void
     {
         $baseDir ??= $path;
@@ -85,7 +94,11 @@ trait FileCompressionArchiveConcern
         $this->addSinglePathToZip($path, $zip, $baseDir);
     }
 
-    /** @param list<string> $extensions */
+    /**
+     * @param list<string> $extensions
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function addFilesToZipWithFilter(string $path, ZipArchive $zip, ?string $relativePath, array $extensions): void
     {
         $relativePath ??= basename($path);
@@ -110,6 +123,9 @@ trait FileCompressionArchiveConcern
         $this->advanceProgress('compress', $relativePath);
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function addFileToArchive(string $filePath, string $zipPath): void
     {
         if (!PathHelper::hasScheme($filePath) && is_link($filePath)) {
@@ -141,7 +157,11 @@ trait FileCompressionArchiveConcern
         $this->triggerHook('afterAdd', $filePath, $zipPath);
     }
 
-    /** @param list<string> $extensions */
+    /**
+     * @param list<string> $extensions
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function addFilteredDirectoryToZip(
         string $path,
         ZipArchive $zip,
@@ -172,6 +192,9 @@ trait FileCompressionArchiveConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function addSinglePathToZip(string $path, ZipArchive $zip, string $baseDir): void
     {
         $relativePath = $this->getRelativePath($path, $baseDir);
@@ -202,6 +225,9 @@ trait FileCompressionArchiveConcern
         ]);
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function applyArchivePassword(): void
     {
         if ($this->password !== null) {
@@ -209,6 +235,11 @@ trait FileCompressionArchiveConcern
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\CompressionException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function assertRemoteExtractionTarget(string $target, bool $directory): void
     {
         if ($directory) {
@@ -224,6 +255,9 @@ trait FileCompressionArchiveConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function assertZipMutation(bool $succeeded, string $operation): void
     {
         if (!$succeeded) {
@@ -231,6 +265,9 @@ trait FileCompressionArchiveConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\NativeExecutionException
+     */
     private function attemptNativeDecompression(string $destination, bool $isRemoteDestination): bool
     {
         if ($this->executionStrategy === ExecutionStrategy::NATIVE) {
@@ -244,7 +281,12 @@ trait FileCompressionArchiveConcern
         return false;
     }
 
-    /** @return list<RemoteExtractionEntry> */
+    /**
+     * @return list<RemoteExtractionEntry>
+     *
+     * @throws \League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\CompressionException
+     * @throws \LogicException|\Throwable
+     */
     private function collectRemoteExtractionEntries(string $localSource, string $destination): array
     {
         $entries = [];
@@ -277,6 +319,9 @@ trait FileCompressionArchiveConcern
         return $entries;
     }
 
+    /**
+     * @throws \Throwable
+     */
     private function copyLocalDirectoryToFlysystem(string $localSource, string $destination): void
     {
         $this->publishRemoteExtractionEntries($this->collectRemoteExtractionEntries($localSource, $destination));
@@ -327,6 +372,9 @@ trait FileCompressionArchiveConcern
         return $this->countDirectoryFilesForCompression($source, $extensions);
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function createExtractionTempDirectory(): string
     {
         $extractTempDir = PathHelper::createTempDirectory('pathwise_extract_');
@@ -354,7 +402,11 @@ trait FileCompressionArchiveConcern
         }
     }
 
-    /** @param array<int, ZipArchiveManifestEntry> $entries */
+    /**
+     * @param array<int, ZipArchiveManifestEntry> $entries
+     *
+     * @throws \Throwable|\Infocyph\Pathwise\Exceptions\CompressionException|\Infocyph\Pathwise\Exceptions\UnsafeArchiveEntryException
+     */
     private function extractArchive(
         array $entries,
         string $extractDestination,
@@ -423,7 +475,11 @@ trait FileCompressionArchiveConcern
         return $normalized;
     }
 
-    /** @return ExtractionDestination */
+    /**
+     * @return ExtractionDestination
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function prepareExtractionDestination(string $destination): array
     {
         $isRemoteDestination = $this->isRemotePath($destination);
@@ -444,7 +500,11 @@ trait FileCompressionArchiveConcern
         ];
     }
 
-    /** @param list<RemoteExtractionEntry> $entries */
+    /**
+     * @param list<RemoteExtractionEntry> $entries
+     *
+     * @throws \Throwable
+     */
     private function publishRemoteExtractionEntries(array $entries): void
     {
         $createdFiles = [];
@@ -466,6 +526,10 @@ trait FileCompressionArchiveConcern
      * @param RemoteExtractionEntry $entry
      * @param list<string> $createdFiles
      * @param list<string> $createdDirectories
+     *
+     * @throws \League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\CompressionException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private function publishRemoteExtractionEntry(
         array $entry,
@@ -497,10 +561,13 @@ trait FileCompressionArchiveConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function resolveDecompressionDestination(?string $destination): string
     {
         $destination ??= $this->defaultDecompressionPath;
-        if (!$destination) {
+        if ($destination === null || $destination === '' || $destination === '0') {
             throw new CompressionException('No destination path provided for decompression.');
         }
 
@@ -510,6 +577,10 @@ trait FileCompressionArchiveConcern
     /**
      * @param list<string> $createdFiles
      * @param list<string> $createdDirectories
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private function rollbackRemoteExtraction(array $createdFiles, array $createdDirectories): void
     {
@@ -538,7 +609,12 @@ trait FileCompressionArchiveConcern
             && $this->hooks === [];
     }
 
-    /** @return array<int, ZipArchiveManifestEntry> */
+    /**
+     * @return array<int, ZipArchiveManifestEntry>
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\UnsafeArchiveEntryException
+     * @throws \InvalidArgumentException
+     */
     private function validateArchiveForExtraction(string $destination): array
     {
         return ZipEntryValidator::validateArchive(

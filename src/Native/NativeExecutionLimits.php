@@ -16,6 +16,9 @@ final readonly class NativeExecutionLimits
 
     public const float DEFAULT_TIMEOUT_SECONDS = 300.0;
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public float $timeoutSeconds = self::DEFAULT_TIMEOUT_SECONDS,
         public int $stdoutBytes = self::DEFAULT_STDOUT_BYTES,

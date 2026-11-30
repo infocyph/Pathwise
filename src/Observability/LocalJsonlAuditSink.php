@@ -13,6 +13,9 @@ final readonly class LocalJsonlAuditSink implements AuditSink
 {
     public string $path;
 
+    /**
+     * @throws UnsupportedStorageOperationException|AuditException
+     */
     public function __construct(string $path)
     {
         if (!FlysystemHelper::isLocalPath($path)) {
@@ -33,6 +36,10 @@ final readonly class LocalJsonlAuditSink implements AuditSink
         }
     }
 
+    /**
+     * @throws AuditException
+     */
+    #[\Override]
     public function write(array $record): void
     {
         try {
@@ -72,7 +79,11 @@ final readonly class LocalJsonlAuditSink implements AuditSink
         }
     }
 
-    /** @param resource $stream */
+    /**
+     * @param resource $stream
+     *
+     * @throws AuditException
+     */
     private static function writeAll(mixed $stream, string $contents, string $path): void
     {
         $offset = 0;

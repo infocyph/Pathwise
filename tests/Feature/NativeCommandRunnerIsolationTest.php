@@ -2,18 +2,20 @@
 
 declare(strict_types=1);
 
-use Infocyph\Pathwise\Native\NativeCommandRunner;
+namespace Infocyph\Pathwise\Tests\Feature;
+
+use Infocyph\Pathwise\Native\BoundedProcess;
 
 it('does not retain executable lookup state across persistent calls', function (): void {
     if (PHP_OS_FAMILY === 'Windows') {
-        expect(NativeCommandRunner::supportsBoundedExecution())->toBeFalse();
+        expect(BoundedProcess::supportsBoundedExecution())->toBeFalse();
 
         return;
     }
 
     $directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'pathwise_native_' . bin2hex(random_bytes(8));
     if (!mkdir($directory, 0700, true) && !is_dir($directory)) {
-        throw new RuntimeException('Unable to create native lookup fixture.');
+        throw new \RuntimeException('Unable to create native lookup fixture.');
     }
 
     $command = 'pathwise-probe-' . bin2hex(random_bytes(8));
@@ -24,10 +26,10 @@ it('does not retain executable lookup state across persistent calls', function (
 
     try {
         putenv('PATH=' . $directory);
-        expect(NativeCommandRunner::commandExists($command))->toBeTrue();
+        expect(BoundedProcess::commandExists($command))->toBeTrue();
 
         putenv('PATH=');
-        expect(NativeCommandRunner::commandExists($command))->toBeFalse();
+        expect(BoundedProcess::commandExists($command))->toBeFalse();
     } finally {
         if (is_string($originalPath)) {
             putenv('PATH=' . $originalPath);

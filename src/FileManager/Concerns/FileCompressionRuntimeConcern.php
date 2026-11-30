@@ -64,6 +64,9 @@ trait FileCompressionRuntimeConcern
      * If the archive is currently open, this method will close it using the
      * ZipArchive::close() method. The $isOpen flag is then set to false to
      * indicate that the archive is no longer open.
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     * @throws \Throwable
      */
     private function closeZip(): void
     {
@@ -99,11 +102,21 @@ trait FileCompressionRuntimeConcern
         $this->localizedCleanupPaths[$path] = true;
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function loadIgnorePatterns(string $source): void
     {
         $this->doLoadIgnorePatterns($source);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\CompressionException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function localizeCompressionSource(string $source, ?string &$cleanupPath = null): string
     {
         return $this->doLocalizeCompressionSource($source, $cleanupPath);
@@ -191,17 +204,20 @@ trait FileCompressionRuntimeConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\CompressionException
+     */
     private function resolveWorkingZipPath(bool $create): string
     {
         return $this->doResolveWorkingZipPath($create);
     }
 
-    private function runSilently(callable $operation): mixed
+    private function runSilently(callable $operation): void
     {
         set_error_handler(static fn(): bool => true);
 
         try {
-            return $operation();
+            $operation();
         } finally {
             restore_error_handler();
         }
@@ -217,6 +233,9 @@ trait FileCompressionRuntimeConcern
         return $this->doShouldTraverseDirectory($relativePath);
     }
 
+    /**
+     * @throws \Throwable
+     */
     private function syncWorkingZipIfNeeded(): void
     {
         $this->doSyncWorkingZipIfNeeded();

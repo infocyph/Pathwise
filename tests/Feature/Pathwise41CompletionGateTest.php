@@ -10,6 +10,9 @@ use Infocyph\Pathwise\FileManager\FileCompression;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
 use Infocyph\Pathwise\Utils\PathHelper;
 
+/**
+ * @throws RuntimeException
+ */
 function pathwise41GateDirectory(string $name): string
 {
     $directory = PathHelper::join(sys_get_temp_dir(), 'pathwise_41_gate_' . $name . '_' . bin2hex(random_bytes(8)));
@@ -20,7 +23,11 @@ function pathwise41GateDirectory(string $name): string
     return $directory;
 }
 
-/** @param array<string, string> $entries */
+/**
+ * @param array<string, string> $entries
+ *
+ * @throws RuntimeException
+ */
 function pathwise41GateArchive(string $archivePath, array $entries): void
 {
     $zip = new ZipArchive();

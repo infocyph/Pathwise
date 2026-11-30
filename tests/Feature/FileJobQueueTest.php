@@ -9,12 +9,19 @@ use Infocyph\Pathwise\Utils\FlysystemHelper;
 use League\Flysystem\Filesystem;
 use League\Flysystem\Local\LocalFilesystemAdapter;
 
+/**
+ * @throws QueueException
+ */
 function requireQueueTestReservation(FileJobQueue $queue): QueueReservation
 {
     return $queue->reserve() ?? throw new RuntimeException('Expected a queue reservation.');
 }
 
-/** @return array<string, mixed> */
+/**
+ * @return array<string, mixed>
+ *
+ * @throws RuntimeException
+ */
 function readQueueTestState(string $path): array
 {
     $json = file_get_contents($path);
@@ -35,7 +42,7 @@ beforeEach(function () {
 });
 
 afterEach(function () {
-    foreach (glob($this->queueFile . '.tmp.*') ?: [] as $temporary) {
+    foreach (($entries = glob($this->queueFile . '.tmp.*')) === false ? [] : $entries as $temporary) {
         if (is_file($temporary)) {
             unlink($temporary);
         }

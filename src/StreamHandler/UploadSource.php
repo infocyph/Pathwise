@@ -20,6 +20,8 @@ final readonly class UploadSource
 {
     /**
      * @param \Closure(string, ?int): void $materializer
+     *
+     * @throws UploadException
      */
     private function __construct(
         public string $clientFilename,
@@ -43,6 +45,8 @@ final readonly class UploadSource
      * the payload there before returning.
      *
      * @param callable(string): void $mover
+     *
+     * @throws UploadException
      */
     public static function fromMover(
         callable $mover,
@@ -70,6 +74,8 @@ final readonly class UploadSource
      * Borrowed paths are copied and remain untouched. Owned paths are consumed
      * after a successful staging copy and are therefore deleted even when later
      * upload validation fails.
+     *
+     * @throws UploadException
      */
     public static function fromPath(
         string $path,
@@ -119,7 +125,8 @@ final readonly class UploadSource
      *
      * Pathwise reads from the stream's current position and never closes it.
      *
-     * @param resource $stream
+     *
+     * @throws UploadException
      */
     public static function fromStream(
         mixed $stream,
@@ -143,6 +150,9 @@ final readonly class UploadSource
         );
     }
 
+    /**
+     * @throws FileSizeExceededException|UploadException
+     */
     public function materialize(?string $preferredTempDirectory = null, ?int $maxBytes = null): UploadMaterialization
     {
         self::assertWithinMaterializationLimit($maxBytes, $this->size);
@@ -187,6 +197,9 @@ final readonly class UploadSource
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private static function allocateStagingDirectory(string $root): string
     {
         for ($attempt = 0; $attempt < 5; $attempt++) {
@@ -199,6 +212,9 @@ final readonly class UploadSource
         throw new UploadException('Unable to allocate upload staging directory.');
     }
 
+    /**
+     * @throws UploadException|FileSizeExceededException
+     */
     private static function assertWithinMaterializationLimit(?int $maxBytes, ?int $actualSize): void
     {
         if ($maxBytes === null) {
@@ -212,6 +228,9 @@ final readonly class UploadSource
         }
     }
 
+    /**
+     * @throws UploadException|FileSizeExceededException
+     */
     private static function copyStreamToTarget(mixed $stream, string $target, ?int $maxBytes): void
     {
         if (!is_resource($stream)) {
@@ -237,6 +256,9 @@ final readonly class UploadSource
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private static function ensureDirectory(string $directory): void
     {
         if (is_dir($directory)) {
@@ -248,6 +270,9 @@ final readonly class UploadSource
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private static function materializationRoot(?string $preferred): string
     {
         if ($preferred === null || trim($preferred) === '') {
@@ -288,6 +313,9 @@ final readonly class UploadSource
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private static function secureStagingFile(string $path): void
     {
         if (!self::runSilently(static fn(): bool => chmod($path, 0600))) {
@@ -295,6 +323,9 @@ final readonly class UploadSource
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private static function systemTempDirectory(): string
     {
         $directory = PathHelper::toAbsolutePath(sys_get_temp_dir());

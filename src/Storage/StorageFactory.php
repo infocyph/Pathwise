@@ -149,7 +149,11 @@ final class StorageFactory
         return new Filesystem(new LocalFilesystemAdapter($root), self::resolveOptions($config));
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @throws \InvalidArgumentException
+     */
     private static function createLocalFilesystemFromConfig(array $config): FilesystemOperator
     {
         $adapter = self::resolveAdapter($config);
@@ -217,13 +221,14 @@ final class StorageFactory
         return new Filesystem($adapter, self::resolveOptions($config));
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @throws \InvalidArgumentException
+     */
     private static function resolveAdapter(array $config): ?FilesystemAdapter
     {
-        /** @var FilesystemAdapter|null $adapter */
-        $adapter = self::resolveTypedConfigObject($config, 'adapter', FilesystemAdapter::class);
-
-        return $adapter;
+        return self::resolveTypedConfigObject($config, 'adapter', FilesystemAdapter::class);
     }
 
     /**
@@ -270,13 +275,14 @@ final class StorageFactory
         return $normalized;
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @throws \InvalidArgumentException
+     */
     private static function resolveProvidedFilesystem(array $config): ?FilesystemOperator
     {
-        /** @var FilesystemOperator|null $filesystem */
-        $filesystem = self::resolveTypedConfigObject($config, 'filesystem', FilesystemOperator::class);
-
-        return $filesystem;
+        return self::resolveTypedConfigObject($config, 'filesystem', FilesystemOperator::class);
     }
 
     /**

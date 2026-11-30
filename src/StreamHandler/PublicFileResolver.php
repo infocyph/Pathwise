@@ -13,6 +13,10 @@ use Infocyph\Pathwise\Utils\PathHelper;
 
 final class PublicFileResolver
 {
+    /**
+     * @throws DownloadException|FileNotFoundException
+     * @throws \InvalidArgumentException
+     */
     public function resolve(
         string $trustedRoot,
         string $relativePath,
@@ -55,6 +59,9 @@ final class PublicFileResolver
         );
     }
 
+    /**
+     * @throws DownloadException
+     */
     private function assertWindowsLocalSegment(string $segment): void
     {
         if (
@@ -83,6 +90,9 @@ final class PublicFileResolver
         return false;
     }
 
+    /**
+     * @throws DownloadException
+     */
     private function normalizeRelativePath(string $path): string
     {
         if ($path === '' || str_contains($path, "\0") || PathHelper::hasScheme($path)) {
@@ -118,6 +128,9 @@ final class PublicFileResolver
         return implode('/', $segments);
     }
 
+    /**
+     * @throws DownloadException
+     */
     private function recheckCanonical(
         string $root,
         string $relative,
@@ -142,6 +155,9 @@ final class PublicFileResolver
         return $rechecked;
     }
 
+    /**
+     * @throws DownloadException
+     */
     private function resolveTrustedRoot(string $root): string
     {
         if ($root === '' || str_contains($root, "\0") || PathHelper::hasScheme($root)) {

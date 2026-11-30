@@ -117,7 +117,7 @@ test('it fails to decompress with an incorrect password', function () {
     expect(fn () => $failedDecompressor->decompress($decompressDir))
         ->toThrow(CompressionException::class, 'Unable to extract ZIP entry');
 
-    foreach (glob($decompressDir . DIRECTORY_SEPARATOR . '*') ?: [] as $partialFile) {
+    foreach (($entries = glob($decompressDir . DIRECTORY_SEPARATOR . '*')) === false ? [] : $entries as $partialFile) {
         unlink($partialFile);
     }
     rmdir($decompressDir);

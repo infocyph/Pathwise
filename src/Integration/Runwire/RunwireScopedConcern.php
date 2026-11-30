@@ -12,7 +12,11 @@ use WeakMap;
 /** @internal Borrowed context bindings are per owner and current Fiber/main execution. */
 trait RunwireScopedConcern
 {
-    /** @var WeakMap<Fiber<mixed, mixed, mixed, mixed>, RunwireExecutionContext>|null */
+    /**
+     * @var WeakMap<Fiber, RunwireExecutionContext>|null
+     * @phpstan-var WeakMap<Fiber<mixed, mixed, mixed, mixed>, RunwireExecutionContext>|null
+     * @psalm-var WeakMap<Fiber[impure], RunwireExecutionContext>|null
+     */
     private ?WeakMap $runwireFiberContexts = null;
 
     /** @var array<string, int> */
@@ -22,8 +26,14 @@ trait RunwireScopedConcern
 
     /**
      * @template T
+     *
      * @param callable(static): T $operation
+     *
      * @return T
+     *
+     * @throws \LogicException
+     * @throws \Infocyph\Runwire\Exception\CancelledException If the borrowed request or scope is cancelled.
+     * @throws \Throwable
      */
     public function withRunwire(RunwireExecutionContext $context, callable $operation): mixed
     {
@@ -44,6 +54,9 @@ trait RunwireScopedConcern
         }
     }
 
+    /**
+     * @throws \LogicException|\Throwable
+     */
     protected function checkpointRunwire(): void
     {
         $context = $this->currentRunwireContext();
@@ -58,11 +71,14 @@ trait RunwireScopedConcern
         return $this->currentRunwireContext() === null ? null : $this->checkpointRunwire(...);
     }
 
+    /**
+     * @throws \LogicException|\InvalidArgumentException|\Throwable
+     */
     protected function sleepRunwire(float $seconds): void
     {
         $context = $this->currentRunwireContext();
         if ($context === null) {
-            usleep((int) ($seconds * 1_000_000));
+            usleep((int) ($seconds * 1_000_000.0));
 
             return;
         }
@@ -70,6 +86,9 @@ trait RunwireScopedConcern
         $context->sleep($seconds);
     }
 
+    /**
+     * @throws \LogicException
+     */
     private function assertRunwireGeneration(RunwireExecutionContext $context): void
     {
         $runtime = $context->runtime;
@@ -98,7 +117,8 @@ trait RunwireScopedConcern
     }
 
     /**
-     * @param Fiber<mixed, mixed, mixed, mixed>|null $fiber
+     * @phpstan-param Fiber<mixed, mixed, mixed, mixed>|null $fiber
+     * @psalm-param Fiber[impure]|null $fiber
      */
     private function storeRunwireContext(?Fiber $fiber, ?RunwireExecutionContext $context): void
     {

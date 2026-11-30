@@ -14,6 +14,9 @@ final readonly class SafeSymlinkManager
 
     private string $targetRoot;
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(string $linkRoot, string $targetRoot)
     {
         $this->linkRoot = $this->canonicalRoot($linkRoot, 'Symlink root');
@@ -25,6 +28,9 @@ final readonly class SafeSymlinkManager
      *
      * Relative link paths are resolved below the configured link root and
      * relative target paths are resolved below the configured target root.
+     *
+     * @throws PolicyViolationException
+     * @throws \InvalidArgumentException|\RuntimeException
      */
     public function create(
         string $link,
@@ -59,6 +65,9 @@ final readonly class SafeSymlinkManager
 
     /**
      * Remove a symlink only when it still points to the expected target.
+     *
+     * @throws PolicyViolationException|\RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function remove(string $link, string $expectedTarget): bool
     {
@@ -87,6 +96,9 @@ final readonly class SafeSymlinkManager
 
     /**
      * Inspect a symlink without changing it.
+     *
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function status(string $link, string $expectedTarget): SymlinkStatus
     {
@@ -107,6 +119,9 @@ final readonly class SafeSymlinkManager
         );
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function assertDirectoryPermissions(int $permissions): void
     {
         if ($permissions < 0 || $permissions > 0777) {
@@ -114,6 +129,9 @@ final readonly class SafeSymlinkManager
         }
     }
 
+    /**
+     * @throws PolicyViolationException
+     */
     private function assertInside(string $path, string $root, string $label, bool $allowRoot = true): void
     {
         $pathKey = $this->comparisonKey($path);
@@ -132,6 +150,9 @@ final readonly class SafeSymlinkManager
         throw new PolicyViolationException(sprintf('%s must remain inside "%s".', $label, $root));
     }
 
+    /**
+     * @throws PolicyViolationException
+     */
     private function canonicalExistingTarget(string $target): string
     {
         $resolved = realpath($target);
@@ -145,6 +166,9 @@ final readonly class SafeSymlinkManager
         return $resolved;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function canonicalRoot(string $root, string $label): string
     {
         $root = trim($root);
@@ -200,6 +224,9 @@ final readonly class SafeSymlinkManager
         return $path;
     }
 
+    /**
+     * @throws PolicyViolationException
+     */
     private function nearestExistingAncestor(string $path): string
     {
         $ancestor = $path;
@@ -215,6 +242,9 @@ final readonly class SafeSymlinkManager
         return $ancestor;
     }
 
+    /**
+     * @throws \RuntimeException|PolicyViolationException
+     */
     private function prepareTarget(string $target, bool $createDirectory, int $permissions): string
     {
         if (file_exists($target) || is_link($target)) {
@@ -247,6 +277,9 @@ final readonly class SafeSymlinkManager
         return $this->runSilently(static fn(): bool => rmdir($link)) === true;
     }
 
+    /**
+     * @throws \InvalidArgumentException|PolicyViolationException
+     */
     private function resolveCandidate(string $path, string $root, string $label, bool $allowRoot): string
     {
         $path = trim($path);
@@ -269,6 +302,9 @@ final readonly class SafeSymlinkManager
         return $candidate;
     }
 
+    /**
+     * @throws PolicyViolationException|\RuntimeException
+     */
     private function resolveConcurrentCreate(string $link, string $target): bool
     {
         if (is_link($link) && $this->linkMatchesTarget($link, $target)) {
@@ -281,6 +317,10 @@ final readonly class SafeSymlinkManager
         throw new \RuntimeException(sprintf('Unable to create symbolic link "%s".', $link));
     }
 
+    /**
+     * @throws PolicyViolationException
+     * @throws \InvalidArgumentException
+     */
     private function resolveExpectedTarget(string $target): string
     {
         $target = $this->resolveTargetPath($target);
@@ -291,6 +331,10 @@ final readonly class SafeSymlinkManager
         return $target;
     }
 
+    /**
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function resolveLinkPath(string $link, bool $requireParent): string
     {
         $link = $this->resolveCandidate($link, $this->linkRoot, 'Symlink path', false);
@@ -311,6 +355,9 @@ final readonly class SafeSymlinkManager
         return $link;
     }
 
+    /**
+     * @throws \InvalidArgumentException|PolicyViolationException
+     */
     private function resolveTargetPath(string $target): string
     {
         return $this->resolveCandidate($target, $this->targetRoot, 'Symlink target', true);

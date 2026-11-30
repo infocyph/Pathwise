@@ -71,7 +71,7 @@ test('copy emits progress callback events', function () {
         });
 
         expect($events)->not->toBeEmpty()
-            ->and($events[count($events) - 1]['operation'])->toBe('copy');
+            ->and(end($events))->toMatchArray(['operation' => 'copy']);
     } finally {
         (new DirectoryOperations($destDir))->delete(true);
     }

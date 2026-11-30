@@ -16,6 +16,7 @@ use Infocyph\Pathwise\Utils\StreamTransferHelper;
 use JsonSerializable;
 use Stringable;
 
+/** @api */
 class SafeFileWriter implements Countable, Stringable, JsonSerializable
 {
     use RunwireScopedConcern;
@@ -87,6 +88,10 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * and the total number of write operations performed.
      *
      * @return string A descriptive string of the SafeFileWriter object.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     #[\Override]
     public function __toString(): string
@@ -173,6 +178,8 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      *
      * This method forces any buffered output to be written to the underlying
      * file resource, ensuring that all data is physically stored on the disk.
+     *
+     * @throws FileAccessException
      */
     public function flush(): void
     {
@@ -186,6 +193,10 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * Gets the creation date of the file.
      *
      * @return DateTime The creation date of the file.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function getCreationDate(): ?DateTime
     {
@@ -199,6 +210,10 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * Gets the last modification date of the file.
      *
      * @return DateTime The last modification date of the file.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function getModificationDate(): ?DateTime
     {
@@ -212,6 +227,10 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * Gets the size of the file in bytes.
      *
      * @return int The size of the file in bytes.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function getSize(): int
     {
@@ -241,6 +260,10 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * - `creationDate`: The creation date in ISO 8601 format.
      *
      * @return array<string, mixed> The associative array to be JSON serialized.
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     #[\Override]
     public function jsonSerialize(): array
@@ -262,7 +285,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * @param bool $waitForLock Whether to wait for the lock by retrying.
      * @param int $retries Number of retries to attempt if $waitForLock is true.
      * @param int $delay Delay between retries in milliseconds (used only if $waitForLock is true).
+     *
      * @throws FileAccessException If lock could not be acquired.
+     * @throws \LogicException|\Throwable
      */
     public function lock(int $lockType = LOCK_EX, bool $waitForLock = false, int $retries = 5, int $delay = 200): void
     {
@@ -288,7 +313,10 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      * Truncates the file to the specified size.
      *
      * If the size is not specified, the file is truncated to 0 bytes.
+     *
      * @param int $size The size to truncate to. Defaults to 0.
+     *
+     * @throws \ValueError|FileAccessException
      */
     public function truncate(int $size = 0): void
     {
@@ -320,8 +348,13 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
      *
      * @param string $expectedChecksum The expected checksum.
      * @param string $algorithm The hash algorithm to use. Defaults to 'sha256'.
+     *
      * @return bool True if the checksum matches, false otherwise.
+     *
      * @throws FileAccessException If the algorithm is not supported.
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function verifyChecksum(string $expectedChecksum, string $algorithm = 'sha256'): bool
     {
@@ -341,7 +374,12 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         return is_string($fileHash) && hash_equals($expectedChecksum, $fileHash);
     }
 
-    /** @param resource $file */
+    /**
+     * @param resource $file
+     *
+     * @throws FileAccessException
+     * @throws \LogicException|\Throwable|\InvalidArgumentException
+     */
     private function acquireLock($file, int $lockType, int $attempts, int $delay): void
     {
         $nonBlockingMode = $lockType === LOCK_EX ? LOCK_EX | LOCK_NB : LOCK_SH | LOCK_NB;
@@ -362,6 +400,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         throw new FileAccessException("Failed to acquire lock on file {$this->filename} after {$attempts} attempts.");
     }
 
+    /**
+     * @throws FileAccessException
+     */
     private function createLocalTempFile(string $prefix, string $directory): string
     {
         $tempFile = tempnam($directory, $prefix);
@@ -372,6 +413,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         return PathHelper::normalize($tempFile);
     }
 
+    /**
+     * @throws FileAccessException
+     */
     private function finalizeAtomicWrite(): void
     {
         if (!$this->atomicWriteEnabled || $this->atomicTempFilePath === null) {
@@ -408,7 +452,11 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         return $this->filename;
     }
 
-    /** @param resource $file */
+    /**
+     * @param resource $file
+     *
+     * @throws FileAccessException
+     */
     private function initializeLockedWrite($file, int $lockType): void
     {
         if ($this->writeInitialized || $lockType !== LOCK_EX) {
@@ -422,6 +470,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         $this->writeInitialized = true;
     }
 
+    /**
+     * @throws FileAccessException
+     */
     private function initializeRemoteWorkingPath(): void
     {
         $this->localWorkingPath = $this->createLocalTempFile('pathwise_writer_', sys_get_temp_dir());
@@ -464,6 +515,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         return PathHelper::hasScheme($this->filename) || (FlysystemHelper::hasDefaultFilesystem() && !PathHelper::isAbsolute($this->filename));
     }
 
+    /**
+     * @throws FileAccessException
+     */
     private function preloadRemoteAppendSourceIfNeeded(): void
     {
         if (!$this->append || !FlysystemHelper::fileExists($this->filename) || !is_string($this->localWorkingPath)) {
@@ -479,6 +533,10 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
 
     /**
      * @param callable(string): int $localDateResolver
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private function resolveFileDate(callable $localDateResolver, bool $useAdapterLastModified): ?DateTime
     {
@@ -496,6 +554,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         return null;
     }
 
+    /**
+     * @throws FileAccessException
+     */
     private function resolveNonAtomicTargetFilePath(): string
     {
         if (!$this->isRemoteTarget()) {
@@ -509,6 +570,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         return (string) $this->localWorkingPath;
     }
 
+    /**
+     * @throws FileAccessException
+     */
     private function resolveTargetFilePath(): string
     {
         if (!$this->atomicWriteEnabled) {
@@ -529,6 +593,9 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         }
     }
 
+    /**
+     * @throws FileAccessException
+     */
     private function syncWorkingCopyBack(): void
     {
         if ($this->writeInitialized && $this->localWorkingPath !== null) {

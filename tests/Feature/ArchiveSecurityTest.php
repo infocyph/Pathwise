@@ -2,6 +2,14 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Pathwise\Tests\Feature;
+
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use RuntimeException;
+use SplFileInfo;
+use ZipArchive;
 use Infocyph\Pathwise\DirectoryManager\DirectoryOperations;
 use Infocyph\Pathwise\Exceptions\CompressionException;
 use Infocyph\Pathwise\Exceptions\UnsafeArchiveEntryException;
@@ -278,7 +286,7 @@ test('ZIP rollback never follows a destination symlink changed at a checkpoint',
                 $entries,
                 $this->extractPath,
                 function () use ($target, $outside, &$changed): void {
-                    foreach (glob($this->extractPath . DIRECTORY_SEPARATOR . '.pathwise-zip-*.tmp') ?: [] as $temporary) {
+                    foreach (($entries = glob($this->extractPath . DIRECTORY_SEPARATOR . '.pathwise-zip-*.tmp')) === false ? [] : $entries as $temporary) {
                         clearstatcache(true, $temporary);
                         if (!$changed && filesize($temporary) > 0) {
                             unlink($target);
@@ -323,7 +331,7 @@ test('ZIP cleanup preserves outside files and directories after a parent is redi
                     if ($outsideTemporary !== null) {
                         return;
                     }
-                    foreach (glob($parent . DIRECTORY_SEPARATOR . 'child' . DIRECTORY_SEPARATOR . '.pathwise-zip-*.tmp') ?: [] as $temporary) {
+                    foreach (($entries = glob($parent . DIRECTORY_SEPARATOR . 'child' . DIRECTORY_SEPARATOR . '.pathwise-zip-*.tmp')) === false ? [] : $entries as $temporary) {
                         clearstatcache(true, $temporary);
                         if (filesize($temporary) > 0) {
                             rename($parent, $this->extractPath . DIRECTORY_SEPARATOR . 'saved-parent');

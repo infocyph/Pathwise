@@ -55,12 +55,21 @@ final class PathwiseFacade
         return new AuditTrail($sink);
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @throws \InvalidArgumentException
+     */
     public static function createFilesystem(array $config): FilesystemOperator
     {
         return StorageFactory::createFilesystem($config);
     }
 
+    /**
+     * @throws Exceptions\FileAccessException
+     * @throws \InvalidArgumentException|\League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     */
     public static function deduplicate(string $directory, string $algorithm = 'sha256'): DeduplicationResult
     {
         return ChecksumIndexer::deduplicateWithHardLinks($directory, $algorithm);
@@ -80,13 +89,23 @@ final class PathwiseFacade
         return new DownloadProcessor();
     }
 
-    /** @return array<string, list<string>> */
+    /**
+     * @return array<string, list<string>>
+     *
+     * @throws \InvalidArgumentException|\League\Flysystem\FilesystemException|Exceptions\FileAccessException
+     * @throws \RuntimeException
+     */
     public static function duplicates(string $directory, string $algorithm = 'sha256'): array
     {
         return ChecksumIndexer::findDuplicates($directory, $algorithm);
     }
 
-    /** @return array<string, list<string>> */
+    /**
+     * @return array<string, list<string>>
+     *
+     * @throws \InvalidArgumentException|\League\Flysystem\FilesystemException|Exceptions\FileAccessException
+     * @throws \RuntimeException
+     */
     public static function index(string $directory, string $algorithm = 'sha256'): array
     {
         return ChecksumIndexer::buildIndex($directory, $algorithm);
@@ -97,11 +116,18 @@ final class PathwiseFacade
         return new PolicyEngine();
     }
 
+    /**
+     * @throws Exceptions\QueueException|\InvalidArgumentException
+     */
     public static function queue(string $queueFilePath): FileJobQueue
     {
         return new FileJobQueue($queueFilePath);
     }
 
+    /**
+     * @throws \InvalidArgumentException|\League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     */
     public static function retain(
         string $directory,
         ?int $keepLast = null,
@@ -111,7 +137,13 @@ final class PathwiseFacade
         return RetentionManager::apply($directory, $keepLast, $maxAgeDays, $sortBy);
     }
 
-    /** @return SnapshotMap */
+    /**
+     * @return SnapshotMap
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     public static function snapshot(string $path, bool $recursive = true): array
     {
         return FileWatcher::snapshot($path, $recursive);
@@ -122,6 +154,10 @@ final class PathwiseFacade
         return new UploadProcessor();
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     * @throws \League\Flysystem\FilesystemException|\LogicException|\Throwable
+     */
     public static function watch(
         string $path,
         callable $onChange,
@@ -133,16 +169,28 @@ final class PathwiseFacade
         return FileWatcher::watch($path, $onChange, $durationSeconds, $intervalMilliseconds, $recursive, $execution);
     }
 
+    /**
+     * @throws Exceptions\CompressionException
+     * @throws Exceptions\MissingExtensionException
+     */
     public function compression(bool $create = false): FileCompression
     {
         return new FileCompression($this->path, $create);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function directory(): DirectoryOperations
     {
         return new DirectoryOperations($this->path);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     public function exists(): bool
     {
         return FlysystemHelper::has($this->path);
@@ -153,12 +201,23 @@ final class PathwiseFacade
         return new FileOperations($this->path);
     }
 
-    /** @return array<string, mixed>|null */
+    /**
+     * @return array<string, mixed>|null
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     public function metadata(bool $humanReadableSize = false): ?array
     {
         return self::normalizeStringMap(MetadataHelper::getAllMetadata($this->path, $humanReadableSize));
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     public function mimeType(): ?string
     {
         return MetadataHelper::getMimeType($this->path);
@@ -169,6 +228,9 @@ final class PathwiseFacade
         return $this->path;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function reader(string $mode = 'r', ?int $lockType = null): SafeFileReader
     {
         return new SafeFileReader($this->path, $mode, $lockType);

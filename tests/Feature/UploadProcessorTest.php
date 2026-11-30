@@ -147,6 +147,7 @@ test('it supports chunked upload and finalize flow', function () {
 test('it exposes malware scanner state in info', function () {
     $this->uploadProcessor->setDirectorySettings($this->uploadDir);
     $this->uploadProcessor->setMalwareScanner(new class implements MalwareScannerInterface {
+        #[\Override]
         public function scan(MalwareScanRequest $request): MalwareScanVerdict
         {
             unset($request);
@@ -174,6 +175,7 @@ test('it blocks finalize when malware scan rejects the upload', function () {
     ], $uploadId, 0, 1, 'merged.txt');
 
     $this->uploadProcessor->setMalwareScanner(new class implements MalwareScannerInterface {
+        #[\Override]
         public function scan(MalwareScanRequest $request): MalwareScanVerdict
         {
             unset($request);
@@ -463,6 +465,9 @@ test('it processes upload with default filesystem using relative paths', functio
 test('HTTP upload API rejects an ordinary local temporary file', function () {
     $this->uploadProcessor->setDirectorySettings($this->uploadDir);
     $tmpFile = tempnam(sys_get_temp_dir(), 'pathwise_not_http_');
+    if ($tmpFile === false) {
+        throw new RuntimeException('Unable to allocate the upload fixture.');
+    }
     file_put_contents($tmpFile, 'ordinary-file');
 
     try {
@@ -562,6 +567,10 @@ test('remote upload failure preserves source and never deletes an unowned stage'
             parent::__construct($root);
         }
 
+        /**
+         * @throws RuntimeException
+         * @throws \League\Flysystem\FilesystemException
+         */
         #[\Override]
         public function fileExists(string $path): bool
         {
@@ -577,7 +586,12 @@ test('remote upload failure preserves source and never deletes an unowned stage'
             return parent::fileExists($path);
         }
 
-        /** @param resource $contents */
+        /**
+         * @param resource $contents
+         *
+         * @throws RuntimeException
+         * @throws \League\Flysystem\FilesystemException
+         */
         #[\Override]
         public function writeStream(string $path, $contents, Config $config): void
         {
@@ -595,6 +609,10 @@ test('remote upload failure preserves source and never deletes an unowned stage'
             parent::writeStream($path, $contents, $config);
         }
 
+        /**
+         * @throws RuntimeException
+         * @throws \League\Flysystem\FilesystemException
+         */
         #[\Override]
         public function move(string $source, string $destination, Config $config): void
         {
@@ -659,7 +677,12 @@ test('remote image inspection rejects incomplete or oversized streams and cleans
             parent::__construct($root);
         }
 
-        /** @return resource */
+        /**
+         * @return resource
+         *
+         * @throws RuntimeException
+         * @throws \League\Flysystem\FilesystemException
+         */
         #[\Override]
         public function readStream(string $path)
         {
@@ -691,7 +714,7 @@ test('remote image inspection rejects incomplete or oversized streams and cleans
     $this->uploadProcessor->setDirectorySettings('image-test://uploads', false, 'image-test://tmp');
     $this->uploadProcessor->setValidationSettings(['image/png'], 1024);
     $source = $this->uploadDir . DIRECTORY_SEPARATOR . 'image.part';
-    $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a+1sAAAAASUVORK5CYII=', true);
+    $image = pack('H*', '89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c020000000b4944415478da63fcff1f0003030200ef9afb5b0000000049454e44ae426082');
     file_put_contents($source, $image);
     $this->uploadProcessor->processChunkUpload([
         'error' => UPLOAD_ERR_OK,

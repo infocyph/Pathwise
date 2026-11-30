@@ -6,13 +6,20 @@ require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
 use Symfony\Component\Process\Process;
 
-/** Lint each standalone PHP example, including the named-argument examples. */
+/**
+ * Lint each standalone PHP example, including the named-argument examples.
+ *
+ * @throws \Symfony\Component\Process\Exception\LogicException|\Symfony\Component\Process\Exception\ProcessStartFailedException|\Symfony\Component\Process\Exception\RuntimeException|\Symfony\Component\Process\Exception\ProcessTimedOutException|\Symfony\Component\Process\Exception\ProcessSignaledException|RuntimeException
+ */
 function checkDocExample(string $code, string $file, int $line): void
 {
     if (trim($code) === '') {
         return;
     }
     $temporary = tempnam(sys_get_temp_dir(), 'pathwise-doc-example-');
+    if ($temporary === false) {
+        throw new RuntimeException('Unable to allocate a documentation example file.');
+    }
     try {
         file_put_contents($temporary, "<?php\n" . $code);
         $process = new Process([PHP_BINARY, '-l', $temporary]);

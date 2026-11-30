@@ -24,6 +24,10 @@ final class RunwireExecutionContext
 
     private int $checkpoints = 0;
 
+    /**
+     * @throws InvalidArgumentException
+     * @throws LogicException|\Infocyph\Runwire\Exception\CancelledException|\Throwable
+     */
     public function __construct(
         public readonly RuntimeContext $runtime,
         public readonly ?RequestContext $request = null,
@@ -38,6 +42,9 @@ final class RunwireExecutionContext
         $this->assertActive();
     }
 
+    /**
+     * @throws LogicException|\Infocyph\Runwire\Exception\CancelledException|\Throwable
+     */
     public function assertActive(): void
     {
         if ($this->runtime->pid !== getmypid()) {
@@ -56,6 +63,9 @@ final class RunwireExecutionContext
         }
     }
 
+    /**
+     * @throws LogicException|\Throwable
+     */
     public function checkpoint(): void
     {
         $this->assertActive();
@@ -71,6 +81,8 @@ final class RunwireExecutionContext
 
     /**
      * @return \Generator<int, array{checksum: string, path: string}>
+     *
+     * @throws LogicException|\Throwable|InvalidArgumentException|\League\Flysystem\FilesystemException|\Infocyph\Pathwise\Exceptions\FileAccessException
      */
     public function iterateChecksums(string $directory, string $algorithm = 'sha256'): \Generator
     {
@@ -82,14 +94,17 @@ final class RunwireExecutionContext
         }
     }
 
+    /**
+     * @throws InvalidArgumentException|LogicException|\Throwable
+     */
     public function sleep(float $seconds): void
     {
         if (!is_finite($seconds) || $seconds < 0 || $seconds > 86_400) {
             throw new InvalidArgumentException('Runwire wait must be finite and between zero and 86400 seconds.');
         }
         $this->assertActive();
-        $end = hrtime(true) / 1_000_000_000 + $seconds;
-        while (($remaining = $end - hrtime(true) / 1_000_000_000) > 0) {
+        $end = (float) hrtime(true) / 1_000_000_000.0 + $seconds;
+        while (($remaining = $end - (float) hrtime(true) / 1_000_000_000.0) > 0) {
             // The request and scope may have different cancellation sources; check both promptly.
             $pause = max(0.000001, min(
                 $remaining,
@@ -100,7 +115,7 @@ final class RunwireExecutionContext
             if ($this->scope !== null && $this->runtime->supports(RuntimeCapability::RUNWIRE_COROUTINES)) {
                 $this->scope->sleep($pause);
             } else {
-                usleep(max(1, (int) ($pause * 1_000_000)));
+                usleep(max(1, (int) ($pause * 1_000_000.0)));
             }
             $this->assertActive();
         }

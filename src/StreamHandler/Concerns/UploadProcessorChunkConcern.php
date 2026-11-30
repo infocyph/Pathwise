@@ -24,6 +24,10 @@ use Infocyph\Pathwise\Utils\PathHelper;
  */
 trait UploadProcessorChunkConcern
 {
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException|\Infocyph\Pathwise\Exceptions\FileSizeExceededException
+     * @throws \RuntimeException
+     */
     private function appendChunkToStream(string $chunkPath, mixed $output, int $index, ?int $remaining): int
     {
         if (!is_resource($output)) {
@@ -31,9 +35,6 @@ trait UploadProcessorChunkConcern
         }
 
         $input = $this->storageReadStream($chunkPath);
-        if (!is_resource($input)) {
-            throw new UploadException("Failed to read chunk index {$index}.");
-        }
 
         try {
             $length = $remaining === null || $remaining === PHP_INT_MAX ? -1 : $remaining + 1;
@@ -51,6 +52,9 @@ trait UploadProcessorChunkConcern
         }
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileSizeExceededException
+     */
     private function assertChunkAggregateSize(
         string $chunkDirectory,
         int $totalChunks,
@@ -82,7 +86,11 @@ trait UploadProcessorChunkConcern
         }
     }
 
-    /** @param ChunkManifest $manifest */
+    /**
+     * @param ChunkManifest $manifest
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     */
     private function assertChunkManifestIdentity(
         array $manifest,
         string $uploadId,
@@ -98,6 +106,11 @@ trait UploadProcessorChunkConcern
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\League\Flysystem\UnableToDeleteFile|\League\Flysystem\UnableToDeleteDirectory
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function cleanupChunkUploadArtifacts(string $uploadId, string $chunkDirectory): void
     {
         $manifestPath = $this->getChunkManifestPath($uploadId);
@@ -111,8 +124,13 @@ trait UploadProcessorChunkConcern
 
     private function getChunkDirectory(string $uploadId): string
     {
-        $safeUploadId = preg_replace('/[^A-Za-z0-9_\-]/', '', $uploadId) ?: 'upload';
-        $baseTemp = $this->tempDir ? rtrim($this->tempDir, '/\\') : sys_get_temp_dir();
+        $safeUploadId = preg_replace('/[^A-Za-z0-9_\-]/', '', $uploadId);
+        if ($safeUploadId === null || $safeUploadId === '' || $safeUploadId === '0') {
+            $safeUploadId = 'upload';
+        }
+        $baseTemp = $this->tempDir === null || $this->tempDir === '' || $this->tempDir === '0'
+            ? sys_get_temp_dir()
+            : rtrim($this->tempDir, '/\\');
 
         return PathHelper::join($baseTemp, 'pathwise_chunks', $safeUploadId);
     }
@@ -122,7 +140,11 @@ trait UploadProcessorChunkConcern
         return PathHelper::join($this->getChunkDirectory($uploadId), 'manifest.json');
     }
 
-    /** @return ChunkManifest|null */
+    /**
+     * @return ChunkManifest|null
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     */
     private function loadChunkManifest(string $uploadId): ?array
     {
         $path = $this->getChunkManifestPath($uploadId);
@@ -162,14 +184,17 @@ trait UploadProcessorChunkConcern
         ];
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \Infocyph\Pathwise\Exceptions\FileSizeExceededException|\InvalidArgumentException|\League\Flysystem\FilesystemException|\League\Flysystem\UnableToWriteFile
+     * @throws \LogicException|\Throwable|\RuntimeException
+     */
     private function mergeChunksToDestination(string $chunkDirectory, int $totalChunks, string $destination): void
     {
         $output = fopen('php://temp', 'rb+');
         if ($output === false) {
             throw new UploadException('Failed to create destination file for chunk merge.');
         }
-
-        /** @var resource $output */
 
         try {
             $remaining = $this->maxFileSize > 0 ? $this->maxFileSize : null;
@@ -208,6 +233,9 @@ trait UploadProcessorChunkConcern
         return $received;
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     */
     private function resolveChunkPath(string $chunkDirectory, int $index): string
     {
         $chunkPath = PathHelper::join($chunkDirectory, sprintf('chunk_%06d.part', $index));
@@ -218,7 +246,12 @@ trait UploadProcessorChunkConcern
         return $chunkPath;
     }
 
-    /** @return array{0: ChunkManifest, 1: int} */
+    /**
+     * @return array{0: ChunkManifest, 1: int}
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \Infocyph\Pathwise\Exceptions\FileSizeExceededException
+     */
     private function resolveCompleteChunkState(string $uploadId): array
     {
         $manifest = $this->loadChunkManifest($uploadId);
@@ -240,7 +273,14 @@ trait UploadProcessorChunkConcern
         return [$manifest, $totalChunks];
     }
 
-    /** @param ChunkManifest $manifest */
+    /**
+     * @param ChunkManifest $manifest
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \League\Flysystem\FilesystemException|\League\Flysystem\UnableToWriteFile
+     * @throws \InvalidArgumentException
+     * @throws \RuntimeException
+     */
     private function saveChunkManifest(string $uploadId, array $manifest): void
     {
         $path = $this->getChunkManifestPath($uploadId);
@@ -256,7 +296,11 @@ trait UploadProcessorChunkConcern
         $this->secureUploadStagingFile($path);
     }
 
-    /** @param UploadInput $chunkFile */
+    /**
+     * @param UploadInput $chunkFile
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException|\Infocyph\Pathwise\Exceptions\FileSizeExceededException
+     */
     private function validateChunkLimits(array $chunkFile, int $totalChunks): void
     {
         $this->assertStrictChunkLimitsConfigured();
@@ -271,7 +315,12 @@ trait UploadProcessorChunkConcern
         }
     }
 
-    /** @param UploadInput $chunkFile */
+    /**
+     * @param UploadInput $chunkFile
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \Infocyph\Pathwise\Exceptions\FileSizeExceededException
+     */
     private function validateChunkUploadRequest(array $chunkFile, string $uploadId, int $chunkIndex, int $totalChunks, string $originalFilename): void
     {
         $this->validateUploadId($uploadId);
@@ -284,6 +333,9 @@ trait UploadProcessorChunkConcern
         $this->validateFileExtension(pathinfo($originalFilename, PATHINFO_EXTENSION));
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     */
     private function validateUploadId(string $uploadId): void
     {
         if ($uploadId === '' || strlen($uploadId) > 128 || preg_match('/^[A-Za-z0-9_-]+$/', $uploadId) !== 1) {
@@ -293,8 +345,13 @@ trait UploadProcessorChunkConcern
 
     /**
      * @template T
+     *
      * @param callable(): T $operation
+     *
      * @return T
+     *
+     * @throws \Infocyph\Pathwise\Exceptions\UploadException
+     * @throws \InvalidArgumentException
      */
     private function withChunkSessionLock(string $uploadId, callable $operation): mixed
     {

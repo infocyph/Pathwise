@@ -9,6 +9,7 @@ final class StreamTransferHelper
     /**
      * @throws \League\Flysystem\FilesystemException
      * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function copyLocalFileToPath(string $localSource, string $destination): void
     {
@@ -30,6 +31,7 @@ final class StreamTransferHelper
     /**
      * @throws \League\Flysystem\FilesystemException
      * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public static function syncLocalFileToPath(bool $enabled, ?string $localSource, string $destination): bool
     {

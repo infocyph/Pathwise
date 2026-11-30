@@ -239,16 +239,17 @@ universal thresholds because CI hardware and storage vary.
 
 The 4.3 standalone comparison additionally enforces an unchanged 2% median successful
 RPM regression limit for tag 4.2.1 versus the candidate. The strict source loader
-overrides optimized Composer class maps and records file paths/SHA-256 values;
-missing or mixed revision files abort measurement. The synthetic in-process
+overrides optimized Composer class maps and records file paths/SHA-256 values.
+Each child runs from the selected source directory and rejects missing files
+or files that resolve outside it. The synthetic in-process
 comparison and real HTTP profile have separate artifacts. CI repeats the
 comparison on PHP 8.4, 8.5 and 8.6:
 
 .. code-block:: bash
 
    # Export tag 4.2.1's src/ into a separate baseline directory first.
-   php tests/Support/ComparePathwisePerformance.php /tmp/pathwise421/src "$PWD/src" /tmp/host-comparison.json
-   php tests/Support/PathwiseHostLoad.php /tmp/pathwise421/src "$PWD/src" /tmp/host-http-load.json
+   php tests/Support/ComparePathwisePerformance.php /tmp/pathwise421/src "$PWD/src" > /tmp/host-comparison.json
+   php tests/Support/PathwiseHostLoad.php /tmp/pathwise421/src "$PWD/src" > /tmp/host-http-load.json
 
 The Linux HTTP test runner owns a two-worker Runwire host and calls
 Pathwise's public-file resolver and download processor directly. It requires

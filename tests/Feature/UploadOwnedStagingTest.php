@@ -11,6 +11,9 @@ use Infocyph\Pathwise\StreamHandler\UploadSource;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
 use Infocyph\Pathwise\Utils\PathHelper;
 
+/**
+ * @throws RuntimeException
+ */
 function ownedStagingTempDirectory(string $prefix): string
 {
     $directory = PathHelper::join(sys_get_temp_dir(), $prefix . bin2hex(random_bytes(8)));
@@ -94,6 +97,7 @@ test('source mutation during malware scanning cannot change the published staged
         {
         }
 
+        #[\Override]
         public function scan(MalwareScanRequest $request): MalwareScanVerdict
         {
             unset($request);
@@ -171,7 +175,7 @@ test('destination-side publication cannot replace a competing destination', func
     file_put_contents($target, 'foreign');
     $commit = new ReflectionMethod(UploadProcessor::class, 'commitLocalPublication');
 
-    expect(fn () => $commit->invoke($this->processor, $source, $target, $stage, 7))
+    expect(fn (): mixed => $commit->invoke($this->processor, $source, $target, $stage, 7))
         ->toThrow(UploadException::class, 'Upload publication target already exists.')
         ->and(file_get_contents($target))->toBe('foreign')
         ->and(file_get_contents($stage))->toBe('payload')

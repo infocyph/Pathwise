@@ -2,6 +2,13 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Pathwise\Tests\Feature;
+
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use RuntimeException;
+use SplFileInfo;
 use Infocyph\Pathwise\Security\LocalPathContainment;
 
 beforeEach(function (): void {
@@ -145,9 +152,10 @@ test('windows containment enforces drive rooted UNC and case rules', function ()
     }
 
     $root = realpath($this->allowedRoot);
-    expect($root)->toBeString();
+    if (!is_string($root)) {
+        throw new \RuntimeException('Unable to resolve the Windows test fixture.');
+    }
 
-    $root = (string) $root;
     $drive = substr($root, 0, 2);
 
     expect(LocalPathContainment::isSameOrDescendant($root, strtolower($root)))->toBeTrue()

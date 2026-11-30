@@ -26,6 +26,10 @@ final class FileTransactionJournal
         $this->recordedPaths = [];
     }
 
+    /**
+     * @throws FileAccessException
+     * @throws \Throwable
+     */
     public function record(string $path): void
     {
         $path = PathHelper::normalize($path);
@@ -64,6 +68,9 @@ final class FileTransactionJournal
         $this->recordedPaths[$path] = $canonical;
     }
 
+    /**
+     * @throws TransactionRollbackException
+     */
     public function rollback(?\Throwable $originalFailure = null): void
     {
         $failures = [];
@@ -95,6 +102,9 @@ final class FileTransactionJournal
         }
     }
 
+    /**
+     * @throws \Throwable|FileAccessException
+     */
     private function createPrivateBackup(string $path): string
     {
         $backup = tempnam(sys_get_temp_dir(), 'pathwise_tx_');
@@ -133,7 +143,11 @@ final class FileTransactionJournal
         }
     }
 
-    /** @param array{path: string, existed: bool, backup: string|null, mode: int|null, owner: int|null, group: int|null} $entry */
+    /**
+     * @param array{path: string, existed: bool, backup: string|null, mode: int|null, owner: int|null, group: int|null} $entry
+     *
+     * @throws FileAccessException
+     */
     private function restore(array $entry): void
     {
         clearstatcache(true);
@@ -161,7 +175,11 @@ final class FileTransactionJournal
         $this->restoreMetadata($entry);
     }
 
-    /** @param array{path: string, existed: bool, backup: string|null, mode: int|null, owner: int|null, group: int|null} $entry */
+    /**
+     * @param array{path: string, existed: bool, backup: string|null, mode: int|null, owner: int|null, group: int|null} $entry
+     *
+     * @throws FileAccessException
+     */
     private function restoreMetadata(array $entry): void
     {
         if (is_int($entry['mode']) && !chmod($entry['path'], $entry['mode'])) {

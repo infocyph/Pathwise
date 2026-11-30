@@ -26,6 +26,7 @@ use ZipArchive;
  *     extractTempDir: string|null,
  *     isRemote: bool
  * }
+ * @api
  */
 class FileCompression
 {
@@ -93,7 +94,9 @@ class FileCompression
      *
      * @param string $zipFilePath Path to the ZIP file.
      * @param bool $create If true, create a new ZIP file if it doesn't exist.
+     *
      * @throws CompressionException
+     * @throws MissingExtensionException
      */
     public function __construct(private readonly string $zipFilePath, bool $create = false)
     {
@@ -134,6 +137,10 @@ class FileCompression
      * @param string|null $zipPath The path in the ZIP archive where the file should be stored.
      *                             If not provided, the file will be stored in the root directory of the ZIP file,
      *                             with its original name.
+     *
+     * @throws CompressionException|\League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function addFile(string $filePath, ?string $zipPath = null): self
     {
@@ -159,6 +166,11 @@ class FileCompression
      *                                              desired paths inside the ZIP archive. If a value is not provided for
      *                                              a key, the basename of the file will be used as the path in the ZIP
      *                                              archive.
+     *
+     * @throws CompressionException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function batchAddFiles(array $files): self
     {
@@ -186,7 +198,10 @@ class FileCompression
      *
      * @param array<string, string> $files An associative array mapping ZIP paths to local paths.
      * @param string $destination The destination directory to extract to.
+     *
      * @throws CompressionException If any of the files fail to extract.
+     * @throws \Infocyph\Pathwise\Exceptions\UnsafeArchiveEntryException
+     * @throws \Throwable|\LogicException|\InvalidArgumentException
      */
     public function batchExtractFiles(array $files, string $destination): self
     {
@@ -251,6 +266,10 @@ class FileCompression
      * Compress a file or directory into the ZIP archive.
      *
      * @param string $source The path to the file or directory to compress.
+     *
+     * @throws \League\Flysystem\FilesystemException|CompressionException|NativeExecutionException
+     * @throws UnsupportedStorageOperationException
+     * @throws \LogicException|\Throwable
      */
     public function compress(string $source): self
     {
@@ -310,6 +329,11 @@ class FileCompression
      *
      * @param string $source The path to the file or directory to compress.
      * @param list<string> $extensions An array of file extensions to include.
+     *
+     * @throws CompressionException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function compressWithFilter(string $source, array $extensions = []): self
     {
@@ -335,7 +359,10 @@ class FileCompression
      * decrypted with this password.
      *
      * @param string|null $destination The path to decompress the ZIP archive to.
+     *
      * @throws CompressionException
+     * @throws NativeExecutionException
+     * @throws \Throwable|\Infocyph\Pathwise\Exceptions\UnsafeArchiveEntryException|\LogicException
      */
     public function decompress(?string $destination = null): self
     {
@@ -369,6 +396,8 @@ class FileCompression
      * Returns the number of files in the current ZIP archive.
      *
      * @return int The number of files in the current ZIP archive.
+     *
+     * @throws CompressionException
      */
     public function fileCount(): int
     {
@@ -383,6 +412,8 @@ class FileCompression
      * Yields each file in the archive as a string, in the order they appear in the archive.
      *
      * @return \Generator<int, string> An iterator over the files in the current ZIP archive.
+     *
+     * @throws CompressionException
      */
     public function getFileIterator(): \Generator
     {
@@ -404,6 +435,8 @@ class FileCompression
      * true if the archive is valid and false otherwise.
      *
      * @return bool True if the archive is valid, false otherwise.
+     *
+     * @throws CompressionException
      */
     public function hasNoReportedArchiveErrors(): bool
     {
@@ -419,6 +452,8 @@ class FileCompression
      * in the order they appear in the archive.
      *
      * @return list<string> An array of file names in the current ZIP archive.
+     *
+     * @throws CompressionException
      */
     public function listFiles(): array
     {
@@ -466,6 +501,9 @@ class FileCompression
      * Close the ZIP archive.
      *
      * This method is a no-op after a successful close; a failed publication is rethrown.
+     *
+     * @throws CompressionException
+     * @throws \Throwable
      */
     public function save(): self
     {
@@ -525,6 +563,8 @@ class FileCompression
 
     /**
      * Configure extraction resource limits. A value of zero disables that limit.
+     *
+     * @throws \InvalidArgumentException
      */
     public function setExtractionLimits(
         int $maxEntries = ZipEntryValidator::DEFAULT_MAX_ENTRIES,
@@ -596,7 +636,10 @@ class FileCompression
      * Set the password for the ZIP archive.
      *
      * @param string $password The password to encrypt the ZIP archive with.
+     *
      * @return self This instance for method chaining.
+     *
+     * @throws CompressionException
      */
     public function setPassword(string $password): self
     {
@@ -625,6 +668,9 @@ class FileCompression
         return $this;
     }
 
+    /**
+     * @throws UnsupportedStorageOperationException|NativeExecutionException
+     */
     private function assertNativeCompressionSupported(string $source): void
     {
         if (!FlysystemHelper::isLocalPath($source) || !FlysystemHelper::isLocalPath($this->zipFilePath)) {
@@ -640,6 +686,11 @@ class FileCompression
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|CompressionException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function prepareCompressionSource(string $source): string
     {
         $cleanupPath = null;

@@ -25,6 +25,9 @@ function removeTestSymlink(string $link): bool
     }
 }
 
+/**
+ * @throws RuntimeException
+ */
 function symlinkTestDirectory(string $prefix): string
 {
     $directory = PathHelper::join(sys_get_temp_dir(), $prefix . bin2hex(random_bytes(8)));

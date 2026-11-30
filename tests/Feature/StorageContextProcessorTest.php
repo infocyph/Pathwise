@@ -9,6 +9,9 @@ use Infocyph\Pathwise\StreamHandler\UploadSource;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
 use Infocyph\Pathwise\Utils\PathHelper;
 
+/**
+ * @throws RuntimeException
+ */
 function processorContextTempDirectory(string $prefix): string
 {
     $directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $prefix . bin2hex(random_bytes(8));

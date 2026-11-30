@@ -64,6 +64,10 @@ final class FlysystemPathResolver
         return $relative === '' ? null : $relative;
     }
 
+    /**
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     public static function resolveDirectoryBase(string $directory): string
     {
         [, $baseLocation] = FlysystemHelper::resolveDirectory($directory);

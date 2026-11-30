@@ -72,7 +72,9 @@ final class SafeFileReader implements Countable
 
     /**
      * @return Generator<int, string>
+     *
      * @throws FileAccessException
+     * @throws \Throwable
      */
     public function characters(): Generator
     {
@@ -81,8 +83,10 @@ final class SafeFileReader implements Countable
 
     /**
      * @return Generator<int, string>
+     *
      * @throws \InvalidArgumentException
      * @throws FileAccessException
+     * @throws \Throwable
      */
     public function chunks(int $bytes = 65_536): Generator
     {
@@ -106,7 +110,9 @@ final class SafeFileReader implements Countable
 
     /**
      * @return Generator<int, list<string|null>>
+     *
      * @throws FileAccessException
+     * @throws \Throwable
      */
     public function csv(string $separator = ',', string $enclosure = '"', string $escape = '\\'): Generator
     {
@@ -115,9 +121,12 @@ final class SafeFileReader implements Countable
 
     /**
      * @param list<int> $widths
+     *
      * @return Generator<int, list<string>>
+     *
      * @throws \InvalidArgumentException
      * @throws FileAccessException
+     * @throws \Throwable
      */
     public function fixedWidth(array $widths): Generator
     {
@@ -128,7 +137,9 @@ final class SafeFileReader implements Countable
 
     /**
      * @return Generator<int, mixed>
+     *
      * @throws FileAccessException
+     * @throws \Throwable
      */
     public function jsonArray(): Generator
     {
@@ -137,7 +148,9 @@ final class SafeFileReader implements Countable
 
     /**
      * @return Generator<int, mixed>
+     *
      * @throws FileAccessException
+     * @throws \Throwable
      */
     public function jsonLines(): Generator
     {
@@ -146,7 +159,9 @@ final class SafeFileReader implements Countable
 
     /**
      * @return Generator<int, string>
+     *
      * @throws FileAccessException
+     * @throws \Throwable
      */
     public function lines(): Generator
     {
@@ -155,8 +170,10 @@ final class SafeFileReader implements Countable
 
     /**
      * @return Generator<int, string>
+     *
      * @throws \InvalidArgumentException
      * @throws FileAccessException
+     * @throws \Throwable
      */
     public function matchingLines(string $pattern): Generator
     {
@@ -171,8 +188,12 @@ final class SafeFileReader implements Countable
 
     /**
      * @return Generator<int, list<string>>
+     *
      * @throws \InvalidArgumentException
      * @throws FileAccessException
+     * @throws \Throwable
+     *
+     * @api
      */
     public function regexMatches(string $pattern): Generator
     {
@@ -200,7 +221,9 @@ final class SafeFileReader implements Countable
 
     /**
      * @return Generator<int, mixed>
+     *
      * @throws FileAccessException
+     * @throws \Throwable
      */
     public function serializedValues(): Generator
     {
@@ -209,9 +232,11 @@ final class SafeFileReader implements Countable
 
     /**
      * @return Generator<int, SimpleXMLElement>
+     *
      * @throws MissingExtensionException
      * @throws \InvalidArgumentException
      * @throws FileAccessException
+     * @throws \Throwable
      */
     public function xmlElements(string $element): Generator
     {
@@ -346,7 +371,9 @@ final class SafeFileReader implements Countable
 
     /**
      * @return resource
+     *
      * @throws FileAccessException
+     * @throws \Throwable
      */
     private function initiate()
     {
@@ -366,13 +393,13 @@ final class SafeFileReader implements Countable
             if ($this->lockType !== null && !flock($file, $this->lockType)) {
                 throw new FileAccessException("Unable to lock file at path: {$this->filename}");
             }
-            $this->isLocked = $this->lockType !== null;
-            $this->file = $file;
-        } finally {
-            if ($this->file === null) {
-                fclose($file);
-            }
+        } catch (\Throwable $exception) {
+            fclose($file);
+
+            throw $exception;
         }
+        $this->isLocked = $this->lockType !== null;
+        $this->file = $file;
 
         return $file;
     }
@@ -471,7 +498,9 @@ final class SafeFileReader implements Countable
 
     /**
      * @return resource
+     *
      * @throws FileAccessException
+     * @throws \Throwable
      */
     private function prepareRead()
     {
@@ -506,6 +535,10 @@ final class SafeFileReader implements Countable
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|FileAccessException
+     * @throws \Throwable
+     */
     private function resolveReadablePath(): string
     {
         $resolved = ReadablePathLocalizer::resolve($this->filename, $this->localWorkingPath);

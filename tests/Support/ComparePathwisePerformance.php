@@ -7,12 +7,11 @@ require __DIR__ . '/PathwiseHostLoad.php';
 
 use Symfony\Component\Process\Process;
 
-if (!isset($argv[1], $argv[2], $argv[3])) {
-    throw new RuntimeException('Expected baseline source, candidate source and report path.');
+if (!isset($argv[1], $argv[2])) {
+    throw new RuntimeException('Expected baseline and candidate source directories.');
 }
 $baseline = $argv[1];
 $candidate = $argv[2];
-$reportPath = $argv[3];
 $trials = ['4.2.1' => [], '4.3' => []];
 foreach ([['4.2.1', '4.3'], ['4.3', '4.2.1'], ['4.2.1', '4.3']] as $order) {
     foreach ($order as $name) {
@@ -21,7 +20,7 @@ foreach ([['4.2.1', '4.3'], ['4.3', '4.2.1'], ['4.2.1', '4.3']] as $order) {
             throw new RuntimeException('Benchmark source directory is unavailable.');
         }
 
-        $process = new Process(loadCommand('host', [PHP_BINARY, '-d', 'opcache.enable_cli=0', __DIR__ . '/PathwiseHostBenchmark.php', $source, '2000']));
+        $process = new Process(loadCommand('host', [PHP_BINARY, '-d', 'opcache.enable_cli=0', __DIR__ . '/PathwiseHostBenchmark.php', '2000']), $source);
         $process->mustRun();
         $data = json_decode(trim($process->getOutput()), true, 512, JSON_THROW_ON_ERROR);
         if (!is_array($data) || ($data['selected_source'] ?? null) !== $source || ($data['successes'] ?? null) !== 2000) {
@@ -53,10 +52,14 @@ foreach ([['4.2.1', '4.3'], ['4.3', '4.2.1'], ['4.2.1', '4.3']] as $order) {
         $data['p99_ms'] = $p99;
         $data['peak_rss_kb'] = $rss;
         $trials[$name][] = $data;
-        printf("%s / trial %d: %.0f RPM, p95=%.3fms, p99=%.3fms, RSS=%dkB\n", $name, count($trials[$name]), $rpm, $p95, $p99, $rss);
+        fprintf(STDERR, "%s / trial %d: %.0f RPM, p95=%.3fms, p99=%.3fms, RSS=%dkB\n", $name, count($trials[$name]), $rpm, $p95, $p99, $rss);
     }
 }
-/** @param list<int|float> $values */
+/**
+ * @param list<int|float> $values
+ *
+ * @throws RuntimeException
+ */
 function median(array $values): float
 {
     if ($values === []) {
@@ -65,7 +68,7 @@ function median(array $values): float
     sort($values, SORT_NUMERIC);
     $count = count($values);
 
-    return ($values[intdiv($count - 1, 2)] + $values[intdiv($count, 2)]) / 2;
+    return ((float) $values[intdiv($count - 1, 2)] + (float) $values[intdiv($count, 2)]) / 2.0;
 }
 /**
  * @param 'rpm'|'p95_ms'|'p99_ms'|'peak_rss_kb' $key
@@ -85,7 +88,7 @@ $measure = static function (string $key, string $name) use ($trials): float {
 };
 $old = $measure('rpm', '4.2.1');
 $new = $measure('rpm', '4.3');
-$change = ($new / $old - 1) * 100;
+$change = ($new / $old - 1.0) * 100.0;
 $report = [
     'baseline_tag' => '4.2.1', 'candidate' => 'pull-request checkout',
     'description' => 'Matched direct Pathwise public-file resolution and downloads; HTTP load is measured separately',
@@ -98,8 +101,8 @@ $report = [
     'median_peak_rss_kb' => array_combine(array_keys($trials), array_map(static fn(string $name): float => $measure('peak_rss_kb', $name), array_keys($trials))),
     'pass' => $change >= -2.0,
 ];
-file_put_contents($reportPath, json_encode($report, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n");
-printf("Median RPM change: %+.2f%% (unchanged 2%% regression budget)\n", $change);
+fwrite(STDOUT, json_encode($report, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n");
+fprintf(STDERR, "Median RPM change: %+.2f%% (unchanged 2%% regression budget)\n", $change);
 if (!$report['pass']) {
     throw new RuntimeException('Pathwise median RPM regression exceeds 2%.');
 }

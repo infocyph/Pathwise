@@ -27,7 +27,7 @@ afterEach(function (): void {
         unlink($this->runwireFile);
     }
     if (is_dir($this->runwireRoot)) {
-        foreach (glob($this->runwireRoot . DIRECTORY_SEPARATOR . '*') ?: [] as $path) {
+        foreach (($entries = glob($this->runwireRoot . DIRECTORY_SEPARATOR . '*')) === false ? [] : $entries as $path) {
             if (is_file($path)) {
                 unlink($path);
             }
@@ -344,9 +344,9 @@ test('benchmark revision selection overrides optimized Composer maps and rejects
         file_put_contents($directory . DIRECTORY_SEPARATOR . $class . '.php',
             '<?php namespace Infocyph\\Pathwise\\StreamHandler; final class ' . $class . ' {}');
     }
-    $command = [PHP_BINARY, dirname(__DIR__) . '/Support/PathwiseHostBenchmark.php', $root, '200', '--verify-source'];
+    $command = [PHP_BINARY, dirname(__DIR__) . '/Support/PathwiseHostBenchmark.php', '200', '--verify-source'];
     try {
-        $process = new \Symfony\Component\Process\Process($command);
+        $process = new \Symfony\Component\Process\Process($command, $root);
         $process->mustRun();
         $loaded = json_decode($process->getOutput(), true, 512, JSON_THROW_ON_ERROR);
         $resolvedRoot = realpath($root);
@@ -361,7 +361,7 @@ test('benchmark revision selection overrides optimized Composer maps and rejects
             expect(str_starts_with($entry['file'], $resolvedRoot . DIRECTORY_SEPARATOR))->toBeTrue();
         }
         unlink($directory . DIRECTORY_SEPARATOR . 'PublicFileResolver.php');
-        $process = new \Symfony\Component\Process\Process($command);
+        $process = new \Symfony\Component\Process\Process($command, $root);
         $process->run();
         expect($process->isSuccessful())->toBeFalse()
             ->and($process->getErrorOutput())->toContain('Selected Pathwise revision has no class');
@@ -385,15 +385,15 @@ test('HTTP load clients discard an expired warmup connection before measurement'
     $port = substr($portSuffix, 1);
     $output = $this->runwireRoot . DIRECTORY_SEPARATOR . 'http-client.json';
     $process = proc_open([
-        PHP_BINARY, dirname(__DIR__) . '/Support/PathwiseHostLoad.php', '--client', $port, $output, '0',
-    ], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $output . '.log', 'a']], $pipes);
+        PHP_BINARY, dirname(__DIR__) . '/Support/PathwiseHostLoad.php', '--client', $port, '0',
+    ], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $output . '.log', 'a'], 3 => ['file', $output, 'wb']], $pipes);
     if (!is_resource($process)) {
         fclose($server);
 
         throw new RuntimeException('Unable to start HTTP fixture client.');
     }
     $connection = null;
-    $respond = static function ($socket, bool $expire = false): bool {
+    $respond = static function (mixed $socket, bool $expire = false): bool {
         if (!is_resource($socket)) {
             throw new RuntimeException('Invalid HTTP fixture connection.');
         }
@@ -544,7 +544,7 @@ test('cancelled atomic lock acquisition discards uninitialized staging on close'
             (new CoroutineRuntime())->run(function (CoroutineScope $scope) use ($runtime, $request, $writer): void {
                 $scope->spawn(function () use ($scope, $request): void {
                     $end = hrtime(true) + 1_000_000_000;
-                    while (count(glob($this->runwireRoot . DIRECTORY_SEPARATOR . '*') ?: []) < 2 && hrtime(true) < $end) {
+                    while (count(($entries = glob($this->runwireRoot . DIRECTORY_SEPARATOR . '*')) === false ? [] : $entries) < 2 && hrtime(true) < $end) {
                         $scope->yieldNow();
                     }
                     $request->cancel(CancellationReason::HOST_CANCELLED);
@@ -603,7 +603,7 @@ test('cancellation interrupts a partially copied ZIP entry before publication', 
             (new CoroutineRuntime())->run(function (CoroutineScope $scope) use ($runtime, $request, $archive, $output, &$copied): void {
                 $scope->spawn(static function () use ($scope, $request, $output, &$copied): void {
                     while (true) {
-                        foreach (glob($output . DIRECTORY_SEPARATOR . '.pathwise-zip-*.tmp') ?: [] as $temporary) {
+                        foreach (($entries = glob($output . DIRECTORY_SEPARATOR . '.pathwise-zip-*.tmp')) === false ? [] : $entries as $temporary) {
                             clearstatcache(true, $temporary);
                             if (filesize($temporary) > 0) {
                                 $copied = true;

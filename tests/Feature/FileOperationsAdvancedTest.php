@@ -121,10 +121,7 @@ test('it rejects nested and invalid transaction states', function () {
 });
 
 test('it rejects transactions and native local operations on mounted storage', function () {
-    $root = $this->tempDir ?? sys_get_temp_dir();
-    if (!is_string($root)) {
-        throw new RuntimeException('Invalid transaction fixture root.');
-    }
+    $root = dirname($this->filePath);
     FlysystemHelper::mount('transaction-remote', new Filesystem(new LocalFilesystemAdapter($root)));
     $mounted = new FileOperations('transaction-remote://file.txt');
 

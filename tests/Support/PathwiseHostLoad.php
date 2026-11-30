@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
+
 // Test-only Linux host/load orchestration; Pathwise never starts these workers.
 const HOST_WORKERS = 2;
 const LOAD_BUDGETS = ['errors' => 0, 'p99_ms' => 1000, 'peak_rss_kb' => 524288,
@@ -9,7 +11,10 @@ const LOAD_BUDGETS = ['errors' => 0, 'p99_ms' => 1000, 'peak_rss_kb' => 524288,
 
 /**
  * Match physical worker cores and keep load generation off their SMT siblings.
+ *
  * @return array{host: list<int>, clients: list<int>, isolated_generator: bool}
+ *
+ * @throws RuntimeException
  */
 function loadAffinity(): array
 {
@@ -50,7 +55,11 @@ function loadAffinity(): array
 /**
  * @param 'host'|'clients' $role
  * @param list<string> $command
+ * @psalm-taint-specialize
+ *
  * @return list<string>
+ *
+ * @throws RuntimeException
  */
 function loadCommand(string $role, array $command): array
 {
@@ -77,7 +86,11 @@ function loadAttempt(callable $operation): mixed
     }
 }
 
-/** @param list<int|float> $values */
+/**
+ * @param list<int|float> $values
+ *
+ * @throws RuntimeException
+ */
 function loadMedian(array $values): float
 {
     if ($values === []) {
@@ -86,12 +99,28 @@ function loadMedian(array $values): float
     sort($values, SORT_NUMERIC);
     $count = count($values);
 
-    return ($values[intdiv($count - 1, 2)] + $values[intdiv($count, 2)]) / 2;
+    return ((float) $values[intdiv($count - 1, 2)] + (float) $values[intdiv($count, 2)]) / 2.0;
+}
+
+/**
+ * @param list<float> $rpms
+ * @throws RuntimeException
+ */
+function loadTrialSpread(array $rpms): float
+{
+    if ($rpms === []) {
+        throw new RuntimeException('Missing sustained HTTP trial samples.');
+    }
+
+    return (max($rpms) - min($rpms)) / loadMedian($rpms) * 100.0;
 }
 
 /**
  * Live process tree, including all workers; never use pre-load RSS or lifetime HWM.
+ *
  * @return array{rss_kb: int, cpu_ticks: int, fds: int, pids: list<int>, at_ns: int|float}
+ *
+ * @throws RuntimeException
  */
 function loadResources(int $pid): array
 {
@@ -107,7 +136,7 @@ function loadResources(int $pid): array
         }
         $result['rss_kb'] += (int) $matches[1];
         $result['cpu_ticks'] += loadProcessTicks($stat);
-        $result['fds'] += count(glob($root . '/fd/*') ?: []);
+        $result['fds'] += count(($entries = glob($root . '/fd/*')) === false ? [] : $entries);
         $result['pids'][] = $current;
         array_push($pending, ...loadProcessChildren($root, $current));
     }
@@ -115,6 +144,9 @@ function loadResources(int $pid): array
     return $result;
 }
 
+/**
+ * @throws RuntimeException
+ */
 function loadProcessTicks(string $stat): int
 {
     $endName = strrpos($stat, ')');
@@ -129,7 +161,11 @@ function loadProcessTicks(string $stat): int
     return (int) $fields[11] + (int) $fields[12];
 }
 
-/** @return list<int> */
+/**
+ * @return list<int>
+ *
+ * @throws RuntimeException
+ */
 function loadProcessChildren(string $root, int $pid): array
 {
     $children = loadAttempt(static fn() => file_get_contents($root . '/task/' . $pid . '/children'));
@@ -146,9 +182,14 @@ function loadProcessChildren(string $root, int $pid): array
 
 /**
  * Fixed-length HTTP/1.1 test client. Unsupported framing fails closed.
+ *
  * @param resource $socket
+ *
  * @param-out bool $close
+ *
  * @return array{int, string}
+ *
+ * @throws RuntimeException
  */
 function loadRequest(mixed $socket, string $path, bool $range = false, ?bool &$close = null): array
 {
@@ -183,7 +224,10 @@ function loadRequest(mixed $socket, string $path, bool $range = false, ?bool &$c
 
 /**
  * @param resource $socket
+ *
  * @return array{int, bool}
+ *
+ * @throws RuntimeException
  */
 function loadResponseHeaders(mixed $socket): array
 {
@@ -208,6 +252,9 @@ function loadResponseHeaders(mixed $socket): array
     return [$length, $close];
 }
 
+/**
+ * @throws RuntimeException
+ */
 function loadContentLength(string $value): int
 {
     if (preg_match('/^\d+$/D', $value) !== 1) {
@@ -217,7 +264,11 @@ function loadContentLength(string $value): int
     return (int) $value;
 }
 
-/** @return resource */
+/**
+ * @return resource
+ *
+ * @throws RuntimeException
+ */
 function loadConnect(int $port): mixed
 {
     $socket = loadAttempt(static fn() => stream_socket_client('tcp://127.0.0.1:' . $port, timeout: 2));
@@ -241,11 +292,21 @@ final class LoadHost
     public array $workers = [];
     private bool $closed = false;
 
+    /**
+     * @throws RuntimeException
+     */
     public function __construct(string $source, bool $bound = false)
     {
-        $this->source = realpath($source) ?: throw new RuntimeException('Missing selected source.');
-        $this->root = sys_get_temp_dir() . '/pathwise-load-' . bin2hex(random_bytes(8));
-        mkdir($this->root, 0700);
+        $resolved = realpath($source);
+        if ($resolved === false || !is_dir($resolved)) {
+            throw new RuntimeException('Missing selected source.');
+        }
+        $this->source = $resolved;
+        $hostId = random_int(1, PHP_INT_MAX);
+        $this->root = sys_get_temp_dir() . '/pathwise-load-' . $hostId;
+        if (!mkdir($this->root, 0700)) {
+            throw new RuntimeException('Unable to allocate an owned HTTP host directory.');
+        }
         $reservation = stream_socket_server('tcp://127.0.0.1:0');
         if (!is_resource($reservation)) {
             throw new RuntimeException('Unable to reserve a test host port.');
@@ -261,9 +322,9 @@ final class LoadHost
             fclose($reservation);
         }
         $process = proc_open(loadCommand('host', [PHP_BINARY, '-d', 'opcache.enable_cli=1', __DIR__ . '/PathwiseHostBenchmark.php',
-            $this->source, '200', '--serve', '127.0.0.1:' . $this->port, (string) HOST_WORKERS,
-            $bound ? 'bound' : 'unbound', $this->root . '/fixture']),
-            [0 => ['file', '/dev/null', 'r'], 1 => ['file', $this->root . '/host.log', 'a'], 2 => ['file', $this->root . '/host.log', 'a']], $pipes);
+            '200', '--serve', (string) $this->port, (string) HOST_WORKERS,
+            $bound ? 'bound' : 'unbound', (string) $hostId]),
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', $this->root . '/host.log', 'a'], 2 => ['file', $this->root . '/host.log', 'a']], $pipes, $this->source);
         if (!is_resource($process)) {
             throw new RuntimeException('Unable to start owned HTTP test host.');
         }
@@ -271,13 +332,18 @@ final class LoadHost
         $this->pid = proc_get_status($this->process)['pid'];
     }
 
-    /** @return list<array<array-key, mixed>> */
+    /**
+     * @return list<array<array-key, mixed>>
+     *
+     * @throws RuntimeException
+     */
     public function ready(): array
     {
         $deadline = hrtime(true) + 20_000_000_000;
         do {
             if (!proc_get_status($this->process)['running'] || hrtime(true) > $deadline) {
-                throw new RuntimeException('Host not ready: ' . file_get_contents($this->root . '/host.log'));
+                $log = file_get_contents($this->root . '/host.log');
+                throw new RuntimeException('Host not ready: ' . ($log === false ? '' : $log));
             }
             try {
                 $this->verifyWorkers();
@@ -292,6 +358,9 @@ final class LoadHost
         return array_values($this->workers);
     }
 
+    /**
+     * @throws RuntimeException
+     */
     public function verifyWorkers(): void
     {
         // Simultaneous accepted connections distribute readiness probes across actual workers.
@@ -316,7 +385,10 @@ final class LoadHost
 
     /**
      * @param resource $socket
+     *
      * @return array{pid: int, selected_source: string, loaded_sources: array<array-key, mixed>}
+     *
+     * @throws RuntimeException
      */
     private function readWorkerReadiness(mixed $socket): array
     {
@@ -339,6 +411,9 @@ final class LoadHost
         return ['pid' => $pid, 'selected_source' => $this->source, 'loaded_sources' => $sources];
     }
 
+    /**
+     * @throws RuntimeException
+     */
     public function close(): void
     {
         if ($this->closed) {
@@ -367,12 +442,12 @@ final class LoadHost
     }
 }
 
+/**
+ * @throws RuntimeException
+ */
 function loadCpuSeconds(): float
 {
     $usage = getrusage();
-    if (!is_array($usage)) {
-        throw new RuntimeException('Unable to measure client CPU usage.');
-    }
     $user = $usage['ru_utime.tv_sec'] ?? null;
     $userMicros = $usage['ru_utime.tv_usec'] ?? null;
     $system = $usage['ru_stime.tv_sec'] ?? null;
@@ -381,12 +456,14 @@ function loadCpuSeconds(): float
         throw new RuntimeException('Incomplete client CPU usage.');
     }
 
-    return $user + $system + ($userMicros + $systemMicros) / 1_000_000.0;
+    return (float) ($user + $system) + (float) ($userMicros + $systemMicros) / 1_000_000.0;
 }
 
 /**
  * @param resource $socket
  * @param non-empty-list<array{string, bool, int, string}> $workload
+ *
+ * @throws RuntimeException
  */
 function loadWarmup(mixed $socket, array $workload, string $small): void
 {
@@ -402,7 +479,23 @@ function loadWarmup(mixed $socket, array $workload, string $small): void
     }
 }
 
-function loadClient(int $port, string $output, int $index): void
+/** @throws RuntimeException */
+function loadClientDeadline(): int
+{
+    fwrite(STDOUT, "ready\n");
+    $deadline = fgets(STDIN);
+    if (!is_string($deadline) || preg_match('/^\d+$/D', trim($deadline)) !== 1) {
+        throw new RuntimeException('Missing HTTP load deadline.');
+    }
+
+    return (int) trim($deadline);
+}
+
+/**
+ * @param resource $output
+ * @throws JsonException|RuntimeException
+ */
+function loadClient(int $port, mixed $output, int $index): void
 {
     $latencies = [];
     $error = null;
@@ -419,15 +512,16 @@ function loadClient(int $port, string $output, int $index): void
         fclose($socket);
         $socket = null;
         $close = true;
-        fwrite(STDOUT, "ready\n");
-        $deadline = fgets(STDIN);
-        if (!is_string($deadline) || preg_match('/^\d+$/D', trim($deadline)) !== 1) {
-            throw new RuntimeException('Missing HTTP load deadline.');
-        }
-        $stop = (int) trim($deadline);
+        $stop = loadClientDeadline();
+        $phase = match ($index % 3) {
+            -2, 2 => 2,
+            -1, 1 => 1,
+            default => 0,
+        };
         $cpuStart = loadCpuSeconds();
         while (hrtime(true) < $stop) {
-            [$path, $range, $status, $body] = $workload[$index++ % 3];
+            [$path, $range, $status, $body] = $workload[$phase];
+            $phase = $phase < 2 ? $phase + 1 : 0;
             $start = hrtime(true);
             if ($close && is_resource($socket)) {
                 fclose($socket);
@@ -439,7 +533,7 @@ function loadClient(int $port, string $output, int $index): void
                 throw new RuntimeException(sprintf('Incorrect HTTP response for %s: status=%d expected=%d bytes=%d expected=%d sha256=%s.',
                     $path, $response[0], $status, strlen($response[1]), strlen($body), hash('sha256', $response[1])));
             }
-            $latencies[] = (hrtime(true) - $start) / 1_000_000;
+            $latencies[] = ((float) hrtime(true) - (float) $start) / 1_000_000.0;
         }
     } catch (Throwable $exception) {
         $error = $exception->getMessage();
@@ -448,22 +542,45 @@ function loadClient(int $port, string $output, int $index): void
         if (is_resource($socket)) {
             fclose($socket);
         }
-        $cpuSeconds = 0.0;
-        try {
-            $cpuSeconds = loadCpuSeconds() - $cpuStart;
-        } catch (RuntimeException $exception) {
-            $error ??= $exception->getMessage();
-        }
-        file_put_contents($output, json_encode(['latencies' => $latencies, 'error' => $error, 'finished_ns' => hrtime(true), 'cpu_seconds' => $cpuSeconds], JSON_THROW_ON_ERROR));
+        loadWriteClientReport($output, $latencies, $error, $cpuStart);
     }
 }
 
-/** @return array{process: resource, start: resource, ready: resource, output: string} */
+/**
+ * @param resource $output
+ * @param list<float> $latencies
+ *
+ * @throws JsonException|RuntimeException
+ */
+function loadWriteClientReport(mixed $output, array $latencies, ?string $error, float $cpuStart): void
+{
+    $cpuSeconds = 0.0;
+    try {
+        $cpuSeconds = loadCpuSeconds() - $cpuStart;
+    } catch (RuntimeException $exception) {
+        $error ??= $exception->getMessage();
+    }
+    $report = json_encode([
+        'latencies' => $latencies,
+        'error' => $error,
+        'finished_ns' => hrtime(true),
+        'cpu_seconds' => $cpuSeconds,
+    ], JSON_THROW_ON_ERROR);
+    if (fwrite($output, $report) !== strlen($report)) {
+        throw new RuntimeException('Unable to write the complete HTTP client report.');
+    }
+}
+
+/**
+ * @return array{process: resource, start: resource, ready: resource, output: string}
+ *
+ * @throws RuntimeException
+ */
 function loadStartClient(LoadHost $host, string $root, int $index): array
 {
     $output = $root . '/' . $index . '.json';
-    $process = proc_open(loadCommand('clients', [PHP_BINARY, __FILE__, '--client', (string) $host->port, $output, (string) $index]),
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $root . '/client.log', 'a']], $pipes);
+    $process = proc_open(loadCommand('clients', [PHP_BINARY, __FILE__, '--client', (string) $host->port, (string) $index]),
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $root . '/client.log', 'a'], 3 => ['file', $output, 'wb']], $pipes);
     if (!is_resource($process)) {
         throw new RuntimeException('Unable to start HTTP load client.');
     }
@@ -482,7 +599,10 @@ function loadStartClient(LoadHost $host, string $root, int $index): array
 
 /**
  * @param list<array{process: resource, start: resource, ready: resource, output: string}> $clients
+ *
  * @return non-empty-list<array{rss_kb: int, cpu_ticks: int, fds: int, pids: list<int>, at_ns: int|float}>
+ *
+ * @throws RuntimeException
  */
 function loadSampleProcesses(LoadHost $host, array $clients): array
 {
@@ -507,7 +627,11 @@ function loadSampleProcesses(LoadHost $host, array $clients): array
     return $samples;
 }
 
-/** @return array{latencies: list<int|float>, error: string|null, finished_ns: int|float, cpu_seconds: int|float} */
+/**
+ * @return array{latencies: list<int|float>, error: string|null, finished_ns: int|float, cpu_seconds: int|float}
+ *
+ * @throws RuntimeException
+ */
 function loadReadClientReport(string $path): array
 {
     $json = file_get_contents($path);
@@ -535,7 +659,10 @@ function loadReadClientReport(string $path): array
 
 /**
  * @param list<mixed> $values
+ *
  * @return list<int|float>
+ *
+ * @throws RuntimeException
  */
 function loadValidateLatencies(array $values): array
 {
@@ -552,19 +679,22 @@ function loadValidateLatencies(array $values): array
 
 /**
  * @param list<array{process: resource, start: resource, ready: resource, output: string}> $clients
+ *
  * @return array{list<int|float>, list<string>, int|float, int|float}
+ *
+ * @throws RuntimeException
  */
 function loadCollectReports(array $clients, int|float $start): array
 {
     $latencies = [];
     $errors = [];
     $finished = $start;
-    $clientCpu = 0;
+    $clientCpu = 0.0;
     foreach ($clients as $client) {
         $data = loadReadClientReport($client['output']);
         array_push($latencies, ...$data['latencies']);
         $finished = max($finished, $data['finished_ns']);
-        $clientCpu += $data['cpu_seconds'];
+        $clientCpu += (float) $data['cpu_seconds'];
         if ($data['error'] !== null) {
             $errors[] = $data['error'];
         }
@@ -601,6 +731,9 @@ function loadCloseClients(array $clients, string $root): void
  *   load_generator_cpu_percent: float, steady_rss_kb: int,
  *   live_process_tree_samples: non-empty-list<array{rss_kb: int, cpu_ticks: int, fds: int, pids: list<int>, at_ns: int|float}>
  * }
+ *
+ * @throws RuntimeException
+ * @throws \Symfony\Component\Process\Exception\LogicException
  */
 function loadPhase(LoadHost $host, int $concurrency, int $seconds): array
 {
@@ -628,28 +761,29 @@ function loadPhase(LoadHost $host, int $concurrency, int $seconds): array
         $after = loadResources($host->pid);
         $host->verifyWorkers();
         if ($latencies === []) {
-            throw new RuntimeException('No successful measured HTTP traffic: ' . json_encode($errors));
+            throw new RuntimeException('No successful measured HTTP traffic: ' . implode('; ', $errors));
         }
         sort($latencies, SORT_NUMERIC);
-        $elapsed = ($finished - $start) / 1_000_000_000.0;
+        $elapsed = ((float) $finished - (float) $start) / 1_000_000_000.0;
         if ($elapsed <= 0) {
             throw new RuntimeException('Invalid HTTP measurement interval.');
         }
         $count = count($latencies);
-        $percentile = static fn(float $value): float => $latencies[min($count - 1, (int) ceil($count * $value) - 1)];
-        $tickReport = shell_exec('getconf CLK_TCK');
-        $ticks = is_string($tickReport) ? (int) trim($tickReport) : 0;
+        $percentile = static fn(float $value): float => $latencies[min($count - 1, (int) ceil((float) $count * $value) - 1)];
+        $clock = new \Symfony\Component\Process\Process(['getconf', 'CLK_TCK']);
+        $clock->mustRun();
+        $ticks = (int) trim($clock->getOutput());
         if ($ticks <= 0) {
             throw new RuntimeException('Unable to determine process clock frequency.');
         }
         return ['concurrency' => $concurrency, 'workers' => HOST_WORKERS, 'seconds' => $elapsed,
-            'successes' => $count, 'rpm' => $count * 60 / $elapsed, 'rps' => $count / $elapsed,
+            'successes' => $count, 'rpm' => (float) $count * 60.0 / $elapsed, 'rps' => (float) $count / $elapsed,
             'p50_ms' => $percentile(.5), 'p95_ms' => $percentile(.95), 'p99_ms' => $percentile(.99),
             'errors' => $errors, 'inflight_after_client_drain' => 0,
             'peak_rss_kb' => max(array_column($samples, 'rss_kb')),
             'rss_growth_kb' => $after['rss_kb'] - $before['rss_kb'], 'fd_growth' => $after['fds'] - $before['fds'],
-            'cpu_percent' => 100 * ($after['cpu_ticks'] - $before['cpu_ticks']) / $ticks / $elapsed,
-            'load_generator_cpu_percent' => 100 * $clientCpu / $elapsed,
+            'cpu_percent' => 100.0 * (float) ($after['cpu_ticks'] - $before['cpu_ticks']) / (float) $ticks / $elapsed,
+            'load_generator_cpu_percent' => 100.0 * (float) $clientCpu / $elapsed,
             'steady_rss_kb' => $after['rss_kb'],
             'live_process_tree_samples' => $samples];
     } finally {
@@ -657,15 +791,19 @@ function loadPhase(LoadHost $host, int $concurrency, int $seconds): array
     }
 }
 
-/** @param array{errors: list<string>, p99_ms: float, peak_rss_kb: int, rss_growth_kb: int, fd_growth: int} $report */
+/**
+ * @param array{errors: list<string>, p99_ms: float, peak_rss_kb: int, rss_growth_kb: int, fd_growth: int, ...} $report
+ *
+ * @throws RuntimeException
+ */
 function loadValidate(array $report): void
 {
     if ($report['errors'] !== []) {
-        throw new RuntimeException('HTTP request errors: ' . json_encode($report['errors']));
+        throw new RuntimeException('HTTP request errors: ' . implode('; ', $report['errors']));
     }
     foreach (['p99_ms', 'peak_rss_kb', 'rss_growth_kb', 'fd_growth'] as $key) {
         if ($report[$key] > LOAD_BUDGETS[$key]) {
-            throw new RuntimeException('HTTP load exceeded budget: ' . $key . '=' . $report[$key]);
+            throw new RuntimeException(sprintf('HTTP load exceeded budget: %s=%s', $key, $report[$key]));
         }
     }
 }
@@ -675,19 +813,26 @@ if (!is_string($script) || realpath($script) !== __FILE__) {
     return;
 }
 if (($argv[1] ?? '') === '--client') {
-    if (!isset($argv[2], $argv[3], $argv[4])) {
-        throw new RuntimeException('Expected load client port, output and index.');
+    if (!isset($argv[2], $argv[3])) {
+        throw new RuntimeException('Expected load client port and index.');
     }
-    loadClient((int) $argv[2], $argv[3], (int) $argv[4]);
+    $resultStream = fopen('php://fd/3', 'wb');
+    if (!is_resource($resultStream)) {
+        throw new RuntimeException('Expected a result stream on descriptor 3.');
+    }
+    try {
+        loadClient((int) $argv[2], $resultStream, (int) $argv[3]);
+    } finally {
+        fclose($resultStream);
+    }
 
     return;
 }
-if (!isset($argv[1], $argv[2], $argv[3])) {
-    throw new RuntimeException('Expected baseline source, candidate source and output.');
+if (!isset($argv[1], $argv[2])) {
+    throw new RuntimeException('Expected baseline and candidate source directories.');
 }
 $baseline = $argv[1];
 $candidate = $argv[2];
-$output = $argv[3];
 $hosts = [];
 $report = ['description' => 'Direct Pathwise streaming over test-owned Runwire HTTP, mixed 832B/256KiB/range downloads',
     'environment' => ['php' => PHP_VERSION, 'os' => php_uname(), 'opcache_cli' => true,
@@ -707,19 +852,16 @@ try {
                 $trials[$name][] = $trial;
                 $report['profiles'][$concurrency]['trials'] = $trials;
                 loadValidate($trial);
-                printf("HTTP %s c%d: %.0f RPM, p99 %.1fms\n", $name, $concurrency, $trial['rpm'], $trial['p99_ms']);
+                fprintf(STDERR, "HTTP %s c%d: %.0f RPM, p99 %.1fms\n", $name, $concurrency, $trial['rpm'], $trial['p99_ms']);
             }
         }
         $old = loadMedian(array_column($trials['4.2.1'], 'rpm'));
         $new = loadMedian(array_column($trials['4.3'], 'rpm'));
-        $change = ($new / $old - 1) * 100;
+        $change = ($new / $old - 1.0) * 100.0;
         $spread = [];
         foreach ($trials as $name => $values) {
             $rpms = array_column($values, 'rpm');
-            if ($rpms === []) {
-                throw new RuntimeException('Missing HTTP throughput trials.');
-            }
-            $spread[$name] = (max($rpms) - min($rpms)) / loadMedian($rpms) * 100;
+            $spread[$name] = loadTrialSpread($rpms);
         }
         $report['profiles'][$concurrency] = ['trials' => $trials, 'rpm_change_percent' => $change, 'trial_range_percent_of_median' => $spread];
         $report['pass'] = $report['pass'] && $change >= -LOAD_BUDGETS['rpm_regression_percent'];
@@ -735,7 +877,7 @@ try {
     if ($peak === false) {
         throw new RuntimeException('Missing peak sustained profile.');
     }
-    $report['peak_sustained_profile'] = ['concurrency' => $peak, 'rpm' => $medians[$peak], 'rps' => $medians[$peak] / 60];
+    $report['peak_sustained_profile'] = ['concurrency' => $peak, 'rpm' => $medians[$peak], 'rps' => $medians[$peak] / 60.0];
     $report['saturation_observed_in_tested_range'] = $medians[64] <= $medians[32] * 1.05;
     $hosts = ['bound' => new LoadHost($candidate, true)];
     $report['readiness']['bound'] = $hosts['bound']->ready();
@@ -749,7 +891,7 @@ try {
     foreach ($hosts as $host) {
         $host->close();
     }
-    file_put_contents($output, json_encode($report, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n");
+    fwrite(STDOUT, json_encode($report, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n");
 }
 if (!$report['pass']) {
     throw new RuntimeException('Matched HTTP median RPM regression exceeds unchanged 2% budget.');

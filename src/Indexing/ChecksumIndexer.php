@@ -13,7 +13,12 @@ use Infocyph\Pathwise\Utils\PathHelper;
 
 final class ChecksumIndexer
 {
-    /** @return array<string, list<string>> */
+    /**
+     * @return array<string, list<string>>
+     *
+     * @throws \InvalidArgumentException|\League\Flysystem\FilesystemException|FileAccessException
+     * @throws \RuntimeException
+     */
     public static function buildIndex(string $directory, string $algorithm = 'sha256'): array
     {
         $index = [];
@@ -26,6 +31,11 @@ final class ChecksumIndexer
         return $index;
     }
 
+    /**
+     * @throws FileAccessException
+     * @throws \InvalidArgumentException|\League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     */
     public static function deduplicateWithHardLinks(
         string $directory,
         string $algorithm = 'sha256',
@@ -41,7 +51,12 @@ final class ChecksumIndexer
         return new DeduplicationResult($linked, $skipped);
     }
 
-    /** @return array<string, list<string>> */
+    /**
+     * @return array<string, list<string>>
+     *
+     * @throws \InvalidArgumentException|\League\Flysystem\FilesystemException|FileAccessException
+     * @throws \RuntimeException
+     */
     public static function findDuplicates(string $directory, string $algorithm = 'sha256'): array
     {
         $index = self::buildIndex($directory, $algorithm);
@@ -57,6 +72,9 @@ final class ChecksumIndexer
      * another algorithm explicitly.
      *
      * @return \Generator<int, array{checksum: string, path: string}>
+     *
+     * @throws \InvalidArgumentException|\League\Flysystem\FilesystemException|FileAccessException
+     * @throws \RuntimeException
      */
     public static function iterate(string $directory, string $algorithm = 'sha256'): \Generator
     {
@@ -78,6 +96,9 @@ final class ChecksumIndexer
         }
     }
 
+    /**
+     * @param false|resource $stream
+     */
     private static function closeIfResource(mixed $stream): void
     {
         if (is_resource($stream)) {
@@ -89,6 +110,8 @@ final class ChecksumIndexer
      * @param list<string> $paths
      * @param list<string> $linked
      * @param list<string> $skipped
+     *
+     * @throws FileAccessException
      */
     private static function deduplicateGroup(array $paths, array &$linked, array &$skipped): void
     {
@@ -107,6 +130,8 @@ final class ChecksumIndexer
     /**
      * @param list<string> $linked
      * @param list<string> $skipped
+     *
+     * @throws FileAccessException
      */
     private static function deduplicatePath(string $canonical, string $path, array &$linked, array &$skipped): void
     {
@@ -179,6 +204,11 @@ final class ChecksumIndexer
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private static function hashPath(string $path, string $algorithm): ?string
     {
         if (self::isLocalFile($path)) {
@@ -208,7 +238,13 @@ final class ChecksumIndexer
         return !PathHelper::hasScheme($path) && !is_link($path) && is_file($path);
     }
 
-    /** @return \Generator<int, string> */
+    /**
+     * @return \Generator<int, string>
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private static function iterFiles(string $directory): \Generator
     {
         if (PathHelper::hasScheme($directory) || (FlysystemHelper::hasDefaultFilesystem() && !PathHelper::isAbsolute($directory))) {
@@ -228,7 +264,13 @@ final class ChecksumIndexer
         }
     }
 
-    /** @return \Generator<int, string> */
+    /**
+     * @return \Generator<int, string>
+     *
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private static function iterFilesViaFlysystem(string $directory): \Generator
     {
         $base = FlysystemPathResolver::resolveDirectoryBase($directory);

@@ -28,6 +28,11 @@ trait StorageContextRoutingConcern
         $this->storageContext = $storageContext;
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function storageChecksum(string $path, string $algorithm = 'sha256'): ?string
     {
         if (!in_array($algorithm, hash_algos(), true) || !$this->storageFileExists($path)) {
@@ -44,6 +49,10 @@ trait StorageContextRoutingConcern
         return $filesystem->checksum($location, ['checksum_algo' => $algorithm]);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\RuntimeException|\League\Flysystem\UnableToCopyFile
+     * @throws \InvalidArgumentException
+     */
     private function storageCopy(string $source, string $destination): void
     {
         $sourceResolution = $this->storageResolution($source);
@@ -77,6 +86,11 @@ trait StorageContextRoutingConcern
         }
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\League\Flysystem\UnableToCreateDirectory
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function storageCreateDirectory(string $path): void
     {
         $resolved = $this->storageResolution($path);
@@ -89,6 +103,11 @@ trait StorageContextRoutingConcern
         $resolved[0]->createDirectory($resolved[1]);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\League\Flysystem\UnableToDeleteFile
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function storageDelete(string $path): void
     {
         $resolved = $this->storageResolution($path);
@@ -101,6 +120,11 @@ trait StorageContextRoutingConcern
         $resolved[0]->delete($resolved[1]);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\League\Flysystem\UnableToDeleteDirectory
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function storageDeleteDirectory(string $path): void
     {
         $resolved = $this->storageResolution($path);
@@ -113,6 +137,9 @@ trait StorageContextRoutingConcern
         $resolved[0]->deleteDirectory($resolved[1]);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function storageDirectLocalPath(string $path): ?string
     {
         if ($this->storageUsesContext($path)) {
@@ -152,11 +179,18 @@ trait StorageContextRoutingConcern
             : $resolved[0]->fileExists($resolved[1]);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function storageIsLocalPath(string $path): bool
     {
         return $this->storageDirectLocalPath($path) !== null;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     * @throws \RuntimeException
+     */
     private function storageIsSameOrDescendant(string $root, string $path): bool
     {
         $rootUsesContext = $this->storageUsesContext($root);
@@ -217,6 +251,11 @@ trait StorageContextRoutingConcern
             : $resolved[0]->lastModified($resolved[1]);
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function storageMimeType(string $path): ?string
     {
         $resolved = $this->storageResolution($path);
@@ -240,7 +279,11 @@ trait StorageContextRoutingConcern
             : $resolved[0]->read($resolved[1]);
     }
 
-    /** @return resource */
+    /**
+     * @return resource
+     *
+     * @throws \RuntimeException
+     */
     private function storageReadStream(string $path): mixed
     {
         $resolved = $this->storageResolution($path);
@@ -280,6 +323,11 @@ trait StorageContextRoutingConcern
             && (PathHelper::hasScheme($path) || !PathHelper::isAbsolute($path));
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException|\League\Flysystem\UnableToWriteFile
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function storageWrite(string $path, string $contents): void
     {
         $resolved = $this->storageResolution($path);
@@ -292,6 +340,10 @@ trait StorageContextRoutingConcern
         $resolved[0]->write($resolved[1], $contents);
     }
 
+    /**
+     * @throws \InvalidArgumentException|\League\Flysystem\FilesystemException|\League\Flysystem\UnableToWriteFile
+     * @throws \RuntimeException
+     */
     private function storageWriteStream(string $path, mixed $stream): void
     {
         if (!is_resource($stream)) {

@@ -8,6 +8,9 @@ use InvalidArgumentException;
 
 final readonly class QueueProcessResult
 {
+    /**
+     * @throws InvalidArgumentException
+     */
     public function __construct(public int $processed, public int $failed)
     {
         if ($processed < 0 || $failed < 0) {

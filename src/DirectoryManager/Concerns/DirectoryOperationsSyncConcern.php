@@ -26,6 +26,8 @@ trait DirectoryOperationsSyncConcern
     /**
      * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
      * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private function assertSourceDirectoryExists(): void
     {
@@ -37,6 +39,8 @@ trait DirectoryOperationsSyncConcern
     /**
      * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
      * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private function assertZipSourceExists(string $source): void
     {
@@ -90,7 +94,11 @@ trait DirectoryOperationsSyncConcern
             && $this->isLocalPath($destination);
     }
 
-    /** @throws \League\Flysystem\FilesystemException */
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     private function checksumsMatch(string $sourcePath, string $targetPath): bool
     {
         $sourceHash = FlysystemHelper::checksum($sourcePath, 'sha256');
@@ -109,6 +117,7 @@ trait DirectoryOperationsSyncConcern
     /**
      * @throws \League\Flysystem\FilesystemException
      * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private function copyIfSyncRequired(
         string $sourcePath,
@@ -142,7 +151,10 @@ trait DirectoryOperationsSyncConcern
     /**
      * @param array<string, string> $sourceEntries
      * @param array<string, list<string>> $report
+     *
      * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private function deleteSyncOrphans(string $destination, array $sourceEntries, array &$report): void
     {
@@ -252,12 +264,12 @@ trait DirectoryOperationsSyncConcern
         return is_dir($parent) || FlysystemHelper::directoryExists($parent);
     }
 
-    private function runSilently(callable $operation): mixed
+    private function runSilently(callable $operation): void
     {
         set_error_handler(static fn(): bool => true);
 
         try {
-            return $operation();
+            $operation();
         } finally {
             restore_error_handler();
         }
@@ -267,7 +279,10 @@ trait DirectoryOperationsSyncConcern
      * @param StorageEntry $item
      * @param array<string, string> $sourceEntries
      * @param array<string, list<string>> $report
+     *
      * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     private function syncOneItem(
         string $destination,

@@ -17,6 +17,9 @@ use Infocyph\Runwire\Runtime\Enum\RuntimeDriver;
 use Infocyph\Runwire\RuntimeCapabilities;
 use Infocyph\Runwire\RuntimeContext;
 
+/**
+ * @throws RuntimeException
+ */
 function requireHost(bool $condition, string $message): void
 {
     if (!$condition) {
@@ -24,6 +27,9 @@ function requireHost(bool $condition, string $message): void
     }
 }
 
+/**
+ * @throws RuntimeException
+ */
 function cleanupHost(string $root): void
 {
     if (!is_dir($root)) {
@@ -42,7 +48,12 @@ function cleanupHost(string $root): void
     rmdir($root);
 }
 
-/** @return array{StorageContext, DownloadProcessor} */
+/**
+ * @return array{StorageContext, DownloadProcessor}
+ *
+ * @throws \League\Flysystem\UnableToWriteFile|\League\Flysystem\FilesystemException
+ * @throws InvalidArgumentException
+ */
 function makeHost(string $root): array
 {
     mkdir($root, 0700, true);
@@ -115,8 +126,8 @@ try {
         $one->await();
         $two->await();
 
-        requireHost($records['a'] === 'host-proof', 'Request A leaked storage context.');
-        requireHost($records['b'] === 'other-host', 'Request B leaked storage context.');
+        requireHost(($records['a'] ?? null) === 'host-proof', 'Request A leaked storage context.');
+        requireHost(($records['b'] ?? null) === 'other-host', 'Request B leaked storage context.');
 
         $requestA->cancel(CancellationReason::HOST_CANCELLED);
         $blocked = false;

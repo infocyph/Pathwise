@@ -10,9 +10,13 @@ use Infocyph\Pathwise\Utils\FlysystemHelper;
 use Infocyph\Pathwise\Utils\PathHelper;
 use PhpBench\Attributes as Bench;
 
+/**
+ * Benchmarks are discovered and invoked by PHPBench.
+ *
+ * @api
+ */
 #[Bench\Iterations(5)]
 #[Bench\Revs(120)]
-#[Bench\BeforeMethods(['setUp'])]
 #[Bench\AfterMethods(['tearDown'])]
 final class FileAndDirectoryBench
 {
@@ -22,7 +26,12 @@ final class FileAndDirectoryBench
 
     private string $filePath;
 
-    public function setUp(): void
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
+    public function __construct()
     {
         $this->baseDir = PathHelper::normalize(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'pathwise_file_dir_bench_' . uniqid('', true));
         FlysystemHelper::createDirectory($this->baseDir);
@@ -47,9 +56,14 @@ final class FileAndDirectoryBench
         }
 
         $this->filePath = PathHelper::join($this->baseDir, 'exports', 'report_00.txt');
-        $this->expectedChecksum = hash('sha256', (string) FlysystemHelper::read($this->filePath));
+        $this->expectedChecksum = hash('sha256', FlysystemHelper::read($this->filePath));
     }
 
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     public function tearDown(): void
     {
         if (FlysystemHelper::directoryExists($this->baseDir)) {
@@ -57,24 +71,46 @@ final class FileAndDirectoryBench
         }
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \LogicException|\Throwable
+     */
     public function benchDirectoryFindTxtFiles(): void
     {
         $directory = new DirectoryOperations($this->baseDir);
         $directory->find(['extension' => 'txt']);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \LogicException|\Throwable
+     */
     public function benchDirectoryListContentsDetailed(): void
     {
         $directory = new DirectoryOperations($this->baseDir);
         $directory->listContents(true);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \LogicException|\Throwable
+     */
     public function benchDirectorySize(): void
     {
         $directory = new DirectoryOperations($this->baseDir);
         $directory->size();
     }
 
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\FileNotFoundException|\Infocyph\Pathwise\Exceptions\FileAccessException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     * @throws \InvalidArgumentException
+     */
     public function benchFileReadAndVerifyChecksum(): void
     {
         $file = new FileOperations($this->filePath);
