@@ -64,6 +64,27 @@ test('canonical containment rejects sibling prefixes and traversal outside the r
         ))->toBeFalse();
 });
 
+test('POSIX containment preserves literal backslashes in filesystem names', function (): void {
+    if (PHP_OS_FAMILY === 'Windows') {
+        expect(PHP_OS_FAMILY)->toBe('Windows');
+
+        return;
+    }
+
+    $sibling = $this->allowedRoot . '\\outside';
+    $descendant = $this->allowedRoot . '/outside';
+    mkdir($sibling, 0700);
+    mkdir($descendant, 0700);
+    $foreign = $sibling . '/existing.txt';
+    file_put_contents($foreign, 'foreign');
+
+    expect(LocalPathContainment::isSameOrDescendant($this->allowedRoot, $foreign))->toBeFalse()
+        ->and(LocalPathContainment::isSameOrDescendant($this->allowedRoot, $sibling . '/future.txt'))->toBeFalse()
+        ->and(LocalPathContainment::isSameOrDescendant($this->allowedRoot, $descendant . '/future.txt'))->toBeTrue()
+        ->and(LocalPathContainment::canonicalKey($sibling))->not->toBe(LocalPathContainment::canonicalKey($descendant))
+        ->and(LocalPathContainment::isSameOrDescendant($this->allowedRoot, $this->allowedRoot . '/literal\\name'))->toBeTrue();
+});
+
 test('canonical containment rejects storage schemes and null bytes', function (): void {
     expect(LocalPathContainment::isSameOrDescendant($this->allowedRoot, 'assets://file.txt'))->toBeFalse()
         ->and(LocalPathContainment::isSameOrDescendant($this->allowedRoot, "file\0.txt"))->toBeFalse();

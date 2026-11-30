@@ -104,7 +104,7 @@ final class LocalPathContainment
 
     private static function comparisonKey(string $path): string
     {
-        $key = rtrim(str_replace('\\', '/', $path), '/');
+        $key = rtrim(PHP_OS_FAMILY === 'Windows' ? str_replace('\\', '/', $path) : $path, '/');
         if ($key === '') {
             $key = '/';
         }
