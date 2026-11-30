@@ -185,7 +185,7 @@ test('owned transfer streams close on success and failure', function (bool $clos
     $context = new StorageContext(
         ['target' => ['driver' => 'closing-stream']],
         'target',
-        ['closing-stream' => static fn (array $config): Filesystem => $filesystem],
+        ['closing-stream' => static fn (): Filesystem => $filesystem],
     );
     $processor = new class {
         use StorageContextRoutingConcern {
