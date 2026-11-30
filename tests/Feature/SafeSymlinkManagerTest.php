@@ -258,3 +258,32 @@ test('native symlink containment distinguishes POSIX backslash sibling paths', f
         ->and(realpath($this->linkRoot . '/literal\\link'))->toBe(realpath($target))
         ->and($this->manager->remove('literal\\link', 'literal\\name'))->toBeTrue();
 });
+
+test('configured absolute root aliases allow intended links but reject unrelated and retargeted aliases', function (): void {
+    if (!symlinkTestCanRun($this->symlinkSupported, $this->workingDir)) {
+        return;
+    }
+
+    $linkAlias = $this->workingDir . DIRECTORY_SEPARATOR . 'public-alias';
+    $targetAlias = $this->workingDir . DIRECTORY_SEPARATOR . 'storage-alias';
+    $foreign = $this->workingDir . DIRECTORY_SEPARATOR . 'foreign-alias';
+    symlink($this->linkRoot, $linkAlias);
+    symlink($this->targetRoot, $targetAlias);
+    symlink($this->linkRoot, $foreign);
+    $manager = new SafeSymlinkManager($linkAlias, $targetAlias);
+    $link = $linkAlias . DIRECTORY_SEPARATOR . 'assets';
+    $target = $targetAlias . DIRECTORY_SEPARATOR . 'generated';
+
+    expect($manager->create($link, $target, true))->toBeTrue()
+        ->and($manager->create($link, $target, true))->toBeFalse()
+        ->and($manager->status($link, $target)->matches)->toBeTrue()
+        ->and($manager->remove($link, $target))->toBeTrue()
+        ->and(fn () => $manager->create($foreign . DIRECTORY_SEPARATOR . 'escape', $target))
+        ->toThrow(PolicyViolationException::class);
+    removeTestSymlink($linkAlias);
+    symlink($this->targetRoot, $linkAlias);
+
+    expect(fn () => $manager->create($link, $target))
+        ->toThrow(PolicyViolationException::class, 'configured root alias changed')
+        ->and(is_link($this->targetRoot . DIRECTORY_SEPARATOR . 'assets'))->toBeFalse();
+});

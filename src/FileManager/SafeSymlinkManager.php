@@ -12,7 +12,11 @@ final readonly class SafeSymlinkManager
 {
     private string $linkRoot;
 
+    private string $linkRootAlias;
+
     private string $targetRoot;
+
+    private string $targetRootAlias;
 
     /**
      * @throws \InvalidArgumentException
@@ -20,7 +24,9 @@ final readonly class SafeSymlinkManager
     public function __construct(string $linkRoot, string $targetRoot)
     {
         $this->linkRoot = $this->canonicalRoot($linkRoot, 'Symlink root');
+        $this->linkRootAlias = $this->configuredRootPath($linkRoot, $this->linkRoot);
         $this->targetRoot = $this->canonicalRoot($targetRoot, 'Symlink target root');
+        $this->targetRootAlias = $this->configuredRootPath($targetRoot, $this->targetRoot);
     }
 
     /**
@@ -194,6 +200,13 @@ final readonly class SafeSymlinkManager
         return PHP_OS_FAMILY === 'Windows' ? strtolower($key) : $key;
     }
 
+    private function configuredRootPath(string $configured, string $canonical): string
+    {
+        $configured = trim($configured);
+
+        return PathHelper::isAbsolute($configured) ? $this->nativePath($configured) : $canonical;
+    }
+
     private function createNativeSymlink(string $target, string $link): bool
     {
         return $this->runSilently(static fn(): bool => symlink($target, $link)) === true;
@@ -280,7 +293,7 @@ final readonly class SafeSymlinkManager
     /**
      * @throws \InvalidArgumentException|PolicyViolationException
      */
-    private function resolveCandidate(string $path, string $root, string $label, bool $allowRoot): string
+    private function resolveCandidate(string $path, string $root, string $alias, string $label, bool $allowRoot): string
     {
         $path = trim($path);
         if ($path === '' || str_contains($path, "\0") || PathHelper::hasScheme($path)) {
@@ -297,6 +310,17 @@ final readonly class SafeSymlinkManager
         $candidate = PathHelper::isAbsolute($path)
             ? $this->nativePath($path)
             : rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $this->nativePath($path);
+        $aliasKey = $this->comparisonKey($alias);
+        $candidateKey = $this->comparisonKey($candidate);
+        if (!$this->samePath($alias, $root) && ($candidateKey === $aliasKey || str_starts_with($candidateKey, $this->rootPrefix($aliasKey)))) {
+            clearstatcache(true, $alias);
+            $resolvedAlias = realpath($alias);
+            if ($resolvedAlias === false || !$this->samePath($resolvedAlias, $root)) {
+                throw new PolicyViolationException($label . ' configured root alias changed.');
+            }
+            $suffix = substr($candidate, strlen(rtrim($alias, DIRECTORY_SEPARATOR)));
+            $candidate = rtrim($root, DIRECTORY_SEPARATOR) . $suffix;
+        }
         $this->assertInside($candidate, $root, $label, $allowRoot);
 
         return $candidate;
@@ -337,7 +361,7 @@ final readonly class SafeSymlinkManager
      */
     private function resolveLinkPath(string $link, bool $requireParent): string
     {
-        $link = $this->resolveCandidate($link, $this->linkRoot, 'Symlink path', false);
+        $link = $this->resolveCandidate($link, $this->linkRoot, $this->linkRootAlias, 'Symlink path', false);
         $parent = realpath(dirname($link));
         if ($parent === false) {
             if (!$requireParent && !is_link($link) && !file_exists($link)) {
@@ -360,7 +384,7 @@ final readonly class SafeSymlinkManager
      */
     private function resolveTargetPath(string $target): string
     {
-        return $this->resolveCandidate($target, $this->targetRoot, 'Symlink target', true);
+        return $this->resolveCandidate($target, $this->targetRoot, $this->targetRootAlias, 'Symlink target', true);
     }
 
     private function rootPrefix(string $root): string
