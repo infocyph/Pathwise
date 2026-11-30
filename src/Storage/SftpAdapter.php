@@ -52,7 +52,8 @@ final class SftpAdapter implements FilesystemAdapter
     public function __construct(
         private readonly string $host,
         private readonly string $username,
-        #[\SensitiveParameter] private readonly string|PrivateKey $credential,
+        #[\SensitiveParameter]
+        private readonly string|PrivateKey $credential,
         private readonly string $hostFingerprint,
         string $root,
         private readonly int $port = 22,
