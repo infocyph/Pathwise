@@ -338,10 +338,10 @@ final class SftpAdapter implements FilesystemAdapter
             $key = $client->getServerPublicHostKey();
             $encoded = is_string($key) ? explode(' ', $key, 2)[1] ?? '' : '';
             $raw = base64_decode($encoded, true);
-            if ($raw === false || $raw === '' || !hash_equals(
-                $this->hostFingerprint,
-                'SHA256:' . rtrim(base64_encode(hash('sha256', $raw, true)), '='),
-            )) {
+            $actualFingerprint = $raw === false || $raw === ''
+                ? ''
+                : 'SHA256:' . rtrim(base64_encode(hash('sha256', $raw, true)), '=');
+            if (!hash_equals($this->hostFingerprint, $actualFingerprint)) {
                 throw new \RuntimeException('SFTP host key verification failed.');
             }
             if (!$client->login($this->username, $this->credential)) {
@@ -477,6 +477,7 @@ final class SftpAdapter implements FilesystemAdapter
             // A failed streaming write can leave outstanding protocol packets.
             $connection = $this->connection;
             $this->connection = null;
+
             try {
                 $connection?->disconnect();
             } catch (\Throwable) {
