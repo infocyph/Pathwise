@@ -150,6 +150,18 @@ rejected; recursive listing does not descend into symbolic links.
 Configure a restrictive server umask; chmod after creation cannot
 guarantee atomic visibility on arbitrary servers.
 
+Provider qualification
+----------------------
+
+The dedicated OpenSSH matrix exercises the native SFTP adapter on PHP 8.4,
+8.5 and 8.6, including password/key authentication, host-key rejection, bounded
+streaming, interrupted input recovery, listing, visibility, copy/move and
+mounted ZIP round trips. Real server outages and provider-specific performance
+require separate deployment qualification. Local, in-memory, read-only and
+path-prefixing contracts have hosted coverage; other optional driver entries
+identify available adapter packages, not blanket production certification.
+See :doc:`storage-contracts` for capability boundaries.
+
 Prebuilt Adapter Example
 ------------------------
 

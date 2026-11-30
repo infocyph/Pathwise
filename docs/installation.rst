@@ -5,20 +5,21 @@ Install with Composer:
 
 .. code-block:: bash
 
-   composer require infocyph/pathwise
+   composer require infocyph/pathwise:^4.3
 
 Requirements:
 
 * PHP 8.4+
-* ``league/flysystem`` 3.36+
-* ``league/flysystem-local`` 3.25.1+
-* ``psr/log`` 3.x for Pathwise's PSR-3 logger integration surface
-* ``ext-fileinfo``
+* ``league/flysystem`` ``^3.36``
+* ``league/flysystem-local`` ``^3.35.3``
+* ``psr/log`` ``^3.0.2`` for Pathwise's PSR-3 logger integration surface
+* ``ext-fileinfo`` and ``ext-filter``
 
 The local adapter and its transitive ``league/mime-type-detection`` dependency
 must support PHP 8.4's explicit nullable parameter declarations. Composer
 requires the adapter minimum above and excludes MIME detection versions below
-1.16, including during lowest-dependency resolution.
+1.17, including during lowest-dependency resolution. PHP 8.4, 8.5 and 8.6
+are covered by the hosted stable and lowest-dependency quality suites.
 
 ``psr/log`` supplies the PSR-3 interfaces Pathwise exposes in its production
 API; it does not install a concrete logger implementation. Applications may
@@ -51,7 +52,9 @@ Optional adapter packages (choose per driver):
 * Read-only wrapper: ``league/flysystem-read-only``
 * Path prefixing wrapper: ``league/flysystem-path-prefixing``
 
-See ``storage-adapters`` for setup patterns.
+See :doc:`storage-adapters` for setup patterns and :doc:`migration-4.3`
+for the upgrade contract. Optional driver registration is not evidence that
+every provider/SDK combination has passed production qualification.
 
 Where to Use First
 ------------------

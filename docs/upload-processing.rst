@@ -196,10 +196,15 @@ or Unix-mode guarantees for remote storage.
 If a remote move throws, the destination may already have been published.
 Pathwise reports an uncertain outcome rather than retrying the move, and never
 deletes a destination to compensate for this uncertainty. Reconcile destination
-content before retrying. Only a stage allocated by the current operation is
-eligible for failure cleanup; a failed cleanup is reported with the original
-publication failure in the exception chain. Trusted ingest retains its original
-source when publication fails.
+content before retrying. A failed remote copy also has an uncertain staging
+outcome: do not delete its possible stage automatically. A failed move leaves
+any remaining stage for independent reconciliation. Only a successfully copied
+stage before a move attempt is eligible for failure cleanup, within a namespace
+controlled exclusively by the application. A failed cleanup preserves the
+original publication failure in the exception chain. Trusted ingest retains
+its original source when publication fails. Generic Flysystem operations
+cannot prove exclusive ownership against another writer; use provider-side
+conditional primitives or an isolated application-owned namespace.
 
 Resumable Uploads
 -----------------

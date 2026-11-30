@@ -9,19 +9,21 @@
 [![Documentation](https://img.shields.io/badge/Documentation-Pathwise-blue?logo=readthedocs&logoColor=white)](https://docs.infocyph.com/projects/Pathwise/)
 
 
-Pathwise 4 is a framework-neutral PHP 8.4+ filesystem toolkit built on Flysystem 3. It combines safe local file operations with instance-scoped storage topology, hardened upload/download pipelines, archive controls, file-backed queueing, observability, retention, indexing, policy enforcement, and bounded trusted-local native filesystem acceleration.
+Pathwise 4.3 is a framework-neutral PHP 8.4+ filesystem toolkit built on Flysystem 3. It combines safe local file operations with instance-scoped storage topology, hardened upload/download pipelines, archive controls, file-backed queueing, observability, retention, indexing, policy enforcement, and bounded trusted-local native filesystem acceleration.
 
 ## Requirements
 
 - PHP `>=8.4`
-- `ext-fileinfo`
-- `league/flysystem ^3.36`
+- `ext-fileinfo`, `ext-filter`
+- `league/flysystem ^3.36`, `league/flysystem-local ^3.35.3`
 - `psr/log ^3.0.2`
 
-ZIP, POSIX ownership, XML parsing, and remote Flysystem adapters are optional capabilities. Install only the extensions/adapters your application uses.
+ZIP, POSIX ownership, XML parsing and remote storage packages are optional. Install only the capabilities your application uses.
+
+**Upgrading from 4.2.1?** See the [4.3 migration guide](docs/migration-4.3.rst). This release intentionally retires the legacy SFTP drivers and Runwire 3 integration.
 
 ```bash
-composer require infocyph/pathwise:^4.0
+composer require infocyph/pathwise:^4.3
 ```
 
 ## Storage topology
@@ -42,7 +44,9 @@ $filesystem->write($location, "ready\n");
 $local = $storage->localPath('documents/readme.txt');
 ```
 
-`StorageFactory::createFilesystem()` remains the stateless constructor for built-in/official Flysystem adapters. Custom driver factories belong to a `StorageContext`, not a global registry.
+`StorageFactory::createFilesystem()` constructs built-in and supported Flysystem adapters. Custom driver factories belong to a `StorageContext`, not a global registry.
+
+Optional SFTP uses the `sftp` driver with `phpseclib/phpseclib ^4.0.4` and mandatory host-key pinning. This native Flysystem adapter is a temporary exception until a suitable upstream phpseclib 4 adapter is qualified. See [SFTP setup and limitations](docs/storage-adapters.rst).
 
 ## File and directory operations
 
