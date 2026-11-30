@@ -30,6 +30,23 @@ trait UploadPublicationConcern
         return $target;
     }
 
+    private function assertPublicationStageIntegrity(string $source, string $temporary, int $sourceSize): void
+    {
+        if ($this->storageSize($temporary) !== $sourceSize || $this->storageSize($source) !== $sourceSize) {
+            throw new UploadException('Upload changed during controlled publication.');
+        }
+
+        $sourceChecksum = $this->publicationChecksum($source);
+        $temporaryChecksum = $this->publicationChecksum($temporary);
+        if (
+            is_string($sourceChecksum)
+            && is_string($temporaryChecksum)
+            && !hash_equals($sourceChecksum, $temporaryChecksum)
+        ) {
+            throw new UploadException('Upload changed during controlled publication.');
+        }
+    }
+
     private function cleanupFailedUploadStage(string $path, \Throwable $failure): void
     {
         try {
@@ -154,19 +171,7 @@ trait UploadPublicationConcern
 
             $stageOwned = true;
             $this->storageCopy($source, $temporary);
-            if ($this->storageSize($temporary) !== $sourceSize || $this->storageSize($source) !== $sourceSize) {
-                throw new UploadException('Upload changed during controlled publication.');
-            }
-
-            $sourceChecksum = $this->publicationChecksum($source);
-            $temporaryChecksum = $this->publicationChecksum($temporary);
-            if (
-                is_string($sourceChecksum)
-                && is_string($temporaryChecksum)
-                && !hash_equals($sourceChecksum, $temporaryChecksum)
-            ) {
-                throw new UploadException('Upload changed during controlled publication.');
-            }
+            $this->assertPublicationStageIntegrity($source, $temporary, $sourceSize);
             if ($this->storageFileExists($destination)) {
                 throw new UploadException('Upload publication target already exists.');
             }

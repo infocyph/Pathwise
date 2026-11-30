@@ -27,10 +27,10 @@ final class SafeFileReader implements Countable
 
     private bool $isLocked = false;
 
+    private ?string $localWorkingPath = null;
+
     /** @var 1|2|null */
     private readonly ?int $lockType;
-
-    private ?string $localWorkingPath = null;
 
     /**
      * Initializes the SafeFileReader.

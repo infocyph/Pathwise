@@ -458,7 +458,9 @@ test('HTTP load clients discard an expired warmup connection before measurement'
         while ($respond($connection)) {
             $measured++;
         }
-        expect(proc_close($process))->toBe(0);
+        $exitCode = proc_close($process);
+        $process = null;
+        expect($exitCode)->toBe(0);
         $report = file_get_contents($output);
         if ($report === false) {
             throw new RuntimeException('Unable to read HTTP fixture report.');

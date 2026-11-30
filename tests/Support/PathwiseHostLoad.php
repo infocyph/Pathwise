@@ -390,6 +390,7 @@ function loadCpuSeconds(): float
  */
 function loadWarmup(mixed $socket, array $workload, string $small): void
 {
+    $close = null;
     if (loadRequest($socket, '/small', close: $close) !== [200, $small]) {
         throw new RuntimeException('Invalid HTTP warmup.');
     }
@@ -428,7 +429,7 @@ function loadClient(int $port, string $output, int $index): void
         while (hrtime(true) < $stop) {
             [$path, $range, $status, $body] = $workload[$index++ % 3];
             $start = hrtime(true);
-            if ($close || $socket === null) {
+            if ($close) {
                 if (is_resource($socket)) {
                     fclose($socket);
                     $socket = null;
@@ -531,6 +532,15 @@ function loadReadClientReport(string $path): array
     ) {
         throw new RuntimeException('HTTP client report contains invalid measurements.');
     }
+    return ['latencies' => loadValidateLatencies($values), 'error' => $error, 'finished_ns' => $finished, 'cpu_seconds' => $cpu];
+}
+
+/**
+ * @param list<mixed> $values
+ * @return list<int|float>
+ */
+function loadValidateLatencies(array $values): array
+{
     $latencies = [];
     foreach ($values as $value) {
         if ((!is_int($value) && !is_float($value)) || $value < 0) {
@@ -539,7 +549,7 @@ function loadReadClientReport(string $path): array
         $latencies[] = $value;
     }
 
-    return ['latencies' => $latencies, 'error' => $error, 'finished_ns' => $finished, 'cpu_seconds' => $cpu];
+    return $latencies;
 }
 
 /**
