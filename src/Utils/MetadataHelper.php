@@ -266,7 +266,7 @@ class MetadataHelper
 
         try {
             $mime = $filesystem->mimeType($location);
-            if (is_string($mime) && $mime !== '') {
+            if ($mime !== '') {
                 return $mime;
             }
         } catch (\Throwable) {
