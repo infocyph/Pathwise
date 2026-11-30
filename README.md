@@ -150,7 +150,7 @@ For distributed deployments, let the host framework own a shared broker and use 
 
 ## Optional borrowed Runwire integration
 
-Runwire is an **optional host runtime**, using `^3.0 || ^4.0.1` for integration development and suggested for deployments using the bridge. Normal Pathwise use does not instantiate or activate Runwire. The host owns its runtime, request, scope and cancellation.
+Runwire is an **optional host runtime**, using `^4.0.1` for integration development and suggested for deployments using the bridge. Normal Pathwise use does not instantiate or activate Runwire. The host owns its runtime, request, scope and cancellation.
 
 ```php
 use Infocyph\Pathwise\Integration\Runwire\RunwireExecutionContext;
@@ -181,7 +181,7 @@ Pathwise 4 includes explicit controls for:
 - queue state size/payload/job limits and lease ownership;
 - policy enforcement, audit sinks, retention, indexing, and watcher workloads.
 
-Generic application use of `NativeCommandRunner` is deprecated as of 4.1; application process work belongs to the host runtime. Pathwise 4.2 introduced optional integration through a passed execution context; 4.2.1 qualified it against Runwire 3.0; the 4.3 validation matrix covers both Runwire major versions. Pathwise does not own host schedulers, worker lifecycles or process managers.
+Generic application use of `NativeCommandRunner` is deprecated as of 4.1; application process work belongs to the host runtime. Pathwise 4.2 introduced optional integration through a passed execution context; 4.2.1 qualified it against Runwire 3.0; 4.3 requires Runwire 4.0.1 or later within major version 4 for optional integration. Pathwise does not own host schedulers, worker lifecycles or process managers.
 
 Security-sensitive behavior is fail-closed where a configured capability is required. Local/remote capabilities remain explicit rather than silently emulated. Pathwise makes filesystem artifacts safe to treat as **data according to policy**; it does not make arbitrary uploaded/source/binary content safe to execute. See the documentation's **Trust Boundaries and Persistent Runtimes** guide for the full ownership model.
 

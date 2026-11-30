@@ -32,7 +32,7 @@ Optional extensions:
 
 Runwire is optional for host-composed runtime/request/task integration.
 Pathwise does not install or start it for ordinary use. Development requires
-Runwire ``^3.0 || ^4.0.1`` to verify optional passed-context integration;
+Runwire ``^4.0.1`` to verify optional passed-context integration;
 ``composer install --no-dev`` excludes it. Pathwise's development setup and
 release validation do not require a framework. See :doc:`trust-boundaries`.
 
