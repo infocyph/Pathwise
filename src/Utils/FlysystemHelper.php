@@ -46,7 +46,7 @@ final class FlysystemHelper
             return null;
         }
 
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
 
         $config['checksum_algo'] = $algorithm;
 
@@ -82,10 +82,10 @@ final class FlysystemHelper
      */
     public static function copy(string $source, string $destination, array $config = []): void
     {
-        [$destinationFilesystem, $destinationLocation] = self::filesystemForFile($destination);
+        [$destinationFilesystem, $destinationLocation] = self::filesystemForPath($destination);
 
         // If source and destination resolve to the same filesystem, delegate copy operation directly.
-        [$sourceFilesystem, $sourceLocation] = self::filesystemForFile($source);
+        [$sourceFilesystem, $sourceLocation] = self::filesystemForPath($source);
         if ($sourceFilesystem === $destinationFilesystem) {
             $sourceFilesystem->copy($sourceLocation, $destinationLocation, $config);
 
@@ -164,7 +164,7 @@ final class FlysystemHelper
      */
     public static function delete(string $path): void
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
         $filesystem->delete($location);
     }
 
@@ -214,7 +214,7 @@ final class FlysystemHelper
      */
     public static function fileExists(string $path): bool
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
 
         return $filesystem->fileExists($location);
     }
@@ -305,7 +305,7 @@ final class FlysystemHelper
      */
     public static function lastModified(string $path): int
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
 
         return $filesystem->lastModified($location);
     }
@@ -370,7 +370,7 @@ final class FlysystemHelper
             return null;
         }
 
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
 
         return $filesystem->mimeType($location);
     }
@@ -405,8 +405,8 @@ final class FlysystemHelper
      */
     public static function move(string $source, string $destination, array $config = []): void
     {
-        [$destinationFilesystem, $destinationLocation] = self::filesystemForFile($destination);
-        [$sourceFilesystem, $sourceLocation] = self::filesystemForFile($source);
+        [$destinationFilesystem, $destinationLocation] = self::filesystemForPath($destination);
+        [$sourceFilesystem, $sourceLocation] = self::filesystemForPath($source);
 
         if ($sourceFilesystem === $destinationFilesystem) {
             $sourceFilesystem->move($sourceLocation, $destinationLocation, $config);
@@ -451,7 +451,7 @@ final class FlysystemHelper
      */
     public static function publicUrl(string $path, array $config = []): string
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
 
         try {
             return $filesystem->publicUrl($location, $config);
@@ -473,7 +473,7 @@ final class FlysystemHelper
      */
     public static function read(string $path): string
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
 
         return $filesystem->read($location);
     }
@@ -491,7 +491,7 @@ final class FlysystemHelper
      */
     public static function readStream(string $path): mixed
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
 
         return $filesystem->readStream($location);
     }
@@ -564,7 +564,7 @@ final class FlysystemHelper
      */
     public static function setVisibility(string $path, string $visibility): void
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
         $filesystem->setVisibility($location, $visibility);
     }
 
@@ -581,7 +581,7 @@ final class FlysystemHelper
      */
     public static function size(string $path): int
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
 
         return $filesystem->fileSize($location);
     }
@@ -600,7 +600,7 @@ final class FlysystemHelper
      */
     public static function temporaryUrl(string $path, DateTimeInterface $expiresAt, array $config = []): string
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
 
         try {
             return $filesystem->temporaryUrl($location, $expiresAt, $config);
@@ -635,7 +635,7 @@ final class FlysystemHelper
      */
     public static function visibility(string $path): string
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
 
         return $filesystem->visibility($location);
     }
@@ -653,7 +653,7 @@ final class FlysystemHelper
      */
     public static function write(string $path, string $contents, array $config = []): void
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
         $filesystem->write($location, $contents, $config);
     }
 
@@ -670,7 +670,7 @@ final class FlysystemHelper
      */
     public static function writeStream(string $path, mixed $stream, array $config = []): void
     {
-        [$filesystem, $location] = self::filesystemForFile($path);
+        [$filesystem, $location] = self::filesystemForPath($path);
         $filesystem->writeStream($location, $stream, $config);
     }
 
@@ -682,6 +682,10 @@ final class FlysystemHelper
      */
     private static function filesystemFor(string $path, bool $directory): array
     {
+        if (DIRECTORY_SEPARATOR === '/' && str_starts_with($path, '/')) {
+            return [self::localFilesystem('/'), ltrim(PathHelper::normalize($path), '/')];
+        }
+
         [$mountedFilesystem, $mountedLocation] = self::resolveMountedFilesystem($path);
         if ($mountedFilesystem !== null) {
             $location = $directory ? rtrim($mountedLocation, '/') : ltrim($mountedLocation, '/');
@@ -710,17 +714,6 @@ final class FlysystemHelper
     private static function filesystemForDirectory(string $path): array
     {
         return self::filesystemFor($path, true);
-    }
-
-    /**
-     * @return array{FilesystemOperator, string}
-     *
-     * @throws \RuntimeException
-     * @throws \InvalidArgumentException
-     */
-    private static function filesystemForFile(string $path): array
-    {
-        return self::filesystemFor($path, false);
     }
 
     /**

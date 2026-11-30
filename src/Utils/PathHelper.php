@@ -293,7 +293,19 @@ class PathHelper
      */
     public static function normalize(string $path): string
     {
-        return self::normalizeUncached($path);
+        if ($path === '') {
+            return '';
+        }
+
+        if (self::hasScheme($path)) {
+            return self::normalizeSchemePath($path);
+        }
+
+        $path = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path);
+        [$prefix, $relativePath] = self::extractPathPrefix($path);
+        $stack = self::normalizePathParts($relativePath, $prefix !== '');
+
+        return self::buildNormalizedPath($prefix, $stack);
     }
 
     /**
@@ -541,34 +553,11 @@ class PathHelper
         $location = str_replace('\\', '/', $matches[2]);
         $leadingSlash = str_starts_with($location, '/');
 
-        $parts = preg_split('/\/+/', trim($location, '/'), -1, PREG_SPLIT_NO_EMPTY);
-        if (!is_array($parts)) {
-            return $scheme . '://';
-        }
-
         $normalized = implode('/', self::normalizePathParts($location, true));
         if ($leadingSlash && $normalized !== '') {
             $normalized = '/' . $normalized;
         }
 
         return $scheme . '://' . $normalized;
-    }
-
-    /** @psalm-taint-specialize */
-    private static function normalizeUncached(string $path): string
-    {
-        if ($path === '') {
-            return '';
-        }
-
-        if (self::hasScheme($path)) {
-            return self::normalizeSchemePath($path);
-        }
-
-        $path = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path);
-        [$prefix, $relativePath] = self::extractPathPrefix($path);
-        $stack = self::normalizePathParts($relativePath, $prefix !== '');
-
-        return self::buildNormalizedPath($prefix, $stack);
     }
 }

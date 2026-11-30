@@ -163,3 +163,10 @@ test('it confines temporary directories to the system temp directory', function 
 
     rmdir($tempDir);
 });
+
+test('normalization preserves scheme case folding, root and dot-segment behavior', function (): void {
+    expect(PathHelper::normalize('STORE://a//./b/../file.txt'))->toBe('store://a/file.txt')
+        ->and(PathHelper::normalize('store:///a/../'))->toBe('store://')
+        ->and(PathHelper::normalize('store:///a//b'))->toBe('store:///a/b')
+        ->and(PathHelper::normalize('/a//./b/../file.txt'))->toBe(DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt');
+});

@@ -399,3 +399,32 @@ test('required publication rejects missing staging while disabled publication is
             ->and(FlysystemHelper::read($destination))->toBe('existing-content');
     }
 });
+
+test('absolute POSIX paths retain local routing with an active default filesystem', function (): void {
+    if (DIRECTORY_SEPARATOR !== '/') {
+        return;
+    }
+
+    $root = sys_get_temp_dir() . '/pathwise-route-' . bin2hex(random_bytes(8));
+    mkdir($root, 0700);
+    $default = new Filesystem(new LocalFilesystemAdapter($root));
+    FlysystemHelper::setDefaultFilesystem($default);
+
+    try {
+        $default->write('fixture.txt', 'default');
+        $path = $root . '//./fixture.txt';
+        [$filesystem, $location] = FlysystemHelper::resolve($path);
+        [$directoryFilesystem, $directoryLocation] = FlysystemHelper::resolveDirectory($root . '/./');
+
+        expect($filesystem)->not->toBe($default)
+            ->and($directoryFilesystem)->toBe($filesystem)
+            ->and($location)->toBe(ltrim($root, '/') . '/fixture.txt')
+            ->and($directoryLocation)->toBe(ltrim($root, '/'))
+            ->and(FlysystemHelper::read($path))->toBe('default')
+            ->and(FlysystemHelper::resolve('fixture.txt')[0])->toBe($default);
+    } finally {
+        FlysystemHelper::clearDefaultFilesystem();
+        unlink($root . '/fixture.txt');
+        rmdir($root);
+    }
+});
