@@ -70,7 +70,10 @@ trait StorageContextRoutingConcern
         try {
             $this->storageWriteStream($destination, $stream);
         } finally {
-            fclose($stream);
+            /** @psalm-var resource|closed-resource $stream */
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
         }
     }
 

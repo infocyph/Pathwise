@@ -564,8 +564,8 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
 
         try {
             FlysystemHelper::copy($this->filename, $this->localWorkingPath);
-        } catch (\Throwable) {
-            throw new FileAccessException("Cannot write to file: {$this->filename}");
+        } catch (\Throwable $cause) {
+            throw new FileAccessException("Cannot write to file: {$this->filename}", 0, $cause);
         }
     }
 

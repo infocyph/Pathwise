@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use Infocyph\Pathwise\Exceptions\FileAccessException;
+use Infocyph\Pathwise\Storage\StorageContext;
+use Infocyph\Pathwise\StreamHandler\Concerns\StorageContextRoutingConcern;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
 use Infocyph\Pathwise\Utils\StreamTransferHelper;
 use League\Flysystem\Config;
@@ -178,7 +180,19 @@ test('owned transfer streams close on success and failure', function (bool $clos
         }
     };
 
-    FlysystemHelper::mount('stream-target', new Filesystem($adapter));
+    $filesystem = new Filesystem($adapter);
+    FlysystemHelper::mount('stream-target', $filesystem);
+    $context = new StorageContext(
+        ['target' => ['driver' => 'closing-stream']],
+        'target',
+        ['closing-stream' => static fn (array $config): Filesystem => $filesystem],
+    );
+    $processor = new class {
+        use StorageContextRoutingConcern {
+            storageCopy as public copy;
+        }
+    };
+    $processor->setStorageContext($context);
 
     FlysystemHelper::copy($payload, 'stream-target://copy.txt');
     expect(FlysystemHelper::read('stream-target://copy.txt'))->toBe('stream-content')
@@ -190,6 +204,10 @@ test('owned transfer streams close on success and failure', function (bool $clos
 
     StreamTransferHelper::copyLocalFileToPath($payload, 'stream-target://local.txt');
     expect(FlysystemHelper::read('stream-target://local.txt'))->toBe('stream-content')
+        ->and(is_resource($adapter->observedStream))->toBeFalse();
+
+    $processor->copy($payload, 'target://context.txt');
+    expect($filesystem->read('context.txt'))->toBe('stream-content')
         ->and(is_resource($adapter->observedStream))->toBeFalse();
 
     $failure = new RuntimeException('Injected write failure.');
@@ -204,6 +222,9 @@ test('owned transfer streams close on success and failure', function (bool $clos
         },
         static function () use ($payload): void {
             StreamTransferHelper::copyLocalFileToPath($payload, 'stream-target://local.txt');
+        },
+        static function () use ($processor, $payload): void {
+            $processor->copy($payload, 'target://context.txt');
         },
     ] as $transfer) {
         $caught = null;
