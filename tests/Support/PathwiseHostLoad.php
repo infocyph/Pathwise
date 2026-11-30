@@ -812,9 +812,15 @@ $script = $_SERVER['SCRIPT_FILENAME'] ?? null;
 if (!is_string($script) || realpath($script) !== __FILE__) {
     return;
 }
-if (($argv[1] ?? '') === '--client') {
+if (in_array($argv[1] ?? '', ['--client', '--client-stdout'], true)) {
     if (!isset($argv[2], $argv[3])) {
         throw new RuntimeException('Expected load client port and index.');
+    }
+    if ($argv[1] === '--client-stdout') {
+        // Portable fixture transport; the Linux load runner keeps its separate report descriptor.
+        loadClient((int) $argv[2], STDOUT, (int) $argv[3]);
+
+        return;
     }
     $resultStream = fopen('php://fd/3', 'wb');
     if (!is_resource($resultStream)) {

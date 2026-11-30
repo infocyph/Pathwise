@@ -383,10 +383,10 @@ test('HTTP load clients discard an expired warmup connection before measurement'
         throw new RuntimeException('Unable to resolve HTTP fixture port.');
     }
     $port = substr($portSuffix, 1);
-    $output = $this->runwireRoot . DIRECTORY_SEPARATOR . 'http-client.json';
+    $log = $this->runwireRoot . DIRECTORY_SEPARATOR . 'http-client.log';
     $process = proc_open([
-        PHP_BINARY, dirname(__DIR__) . '/Support/PathwiseHostLoad.php', '--client', $port, '0',
-    ], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $output . '.log', 'a'], 3 => ['file', $output, 'wb']], $pipes);
+        PHP_BINARY, dirname(__DIR__) . '/Support/PathwiseHostLoad.php', '--client-stdout', $port, '0',
+    ], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $log, 'a']], $pipes);
     if (!is_resource($process)) {
         fclose($server);
 
@@ -458,13 +458,14 @@ test('HTTP load clients discard an expired warmup connection before measurement'
         while ($respond($connection)) {
             $measured++;
         }
-        $exitCode = proc_close($process);
-        $process = null;
-        expect($exitCode)->toBe(0);
-        $report = file_get_contents($output);
+        // Drain the report before waiting for exit; a full pipe must not block the child.
+        $report = stream_get_contents($pipes[1]);
         if ($report === false) {
             throw new RuntimeException('Unable to read HTTP fixture report.');
         }
+        $exitCode = proc_close($process);
+        $process = null;
+        expect($exitCode)->toBe(0);
         $result = json_decode($report, true, 512, JSON_THROW_ON_ERROR);
         if (!is_array($result) || !array_key_exists('error', $result) || !is_array($result['latencies'] ?? null)) {
             throw new RuntimeException('Invalid HTTP fixture report.');

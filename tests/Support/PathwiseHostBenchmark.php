@@ -5,7 +5,7 @@ declare(strict_types=1);
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
 // The launcher selects a trusted checkout through the child process working directory.
-$source = getcwd();
+$source = realpath('.');
 $iterations = (int) ($argv[1] ?? 2000);
 if ($source === false || !is_dir($source . '/StreamHandler') || $iterations < 200) {
     throw new RuntimeException('Benchmark expects a Pathwise source working directory and at least 200 requests.');
@@ -40,8 +40,9 @@ function benchmarkSources(string $source): array
         if (!str_starts_with($class, 'Infocyph\\Pathwise\\')) {
             continue;
         }
-        $file = (new ReflectionClass($class))->getFileName();
-        if (!is_string($file) || !str_starts_with($file, $source . DIRECTORY_SEPARATOR)) {
+        $reflected = (new ReflectionClass($class))->getFileName();
+        $file = is_string($reflected) ? realpath($reflected) : false;
+        if ($file === false || !str_starts_with($file, $source . DIRECTORY_SEPARATOR)) {
             throw new RuntimeException("Benchmark loaded Pathwise outside the selected revision: {$class}");
         }
         $sha256 = hash_file('sha256', $file);
