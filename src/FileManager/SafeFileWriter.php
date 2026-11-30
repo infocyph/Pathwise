@@ -8,14 +8,12 @@ use Countable;
 use DateTime;
 use DateTimeInterface;
 use Infocyph\Pathwise\Exceptions\FileAccessException;
-use Infocyph\Pathwise\Exceptions\MissingExtensionException;
 use Infocyph\Pathwise\FileManager\Concerns\SafeFileWriterWriteConcern;
 use Infocyph\Pathwise\Integration\Runwire\RunwireScopedConcern;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
 use Infocyph\Pathwise\Utils\PathHelper;
 use Infocyph\Pathwise\Utils\StreamTransferHelper;
 use JsonSerializable;
-use SimpleXMLElement;
 use Stringable;
 
 class SafeFileWriter implements Countable, Stringable, JsonSerializable
@@ -343,102 +341,6 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
         return is_string($fileHash) && hash_equals($expectedChecksum, $fileHash);
     }
 
-    /**
-     * Write content and verify checksum against the persisted file.
-     *
-     * @throws FileAccessException
-     */
-    public function writeAndVerify(string $content, string $algorithm = 'sha256'): self
-    {
-        if (!in_array($algorithm, hash_algos(), true)) {
-            throw new FileAccessException("Unsupported checksum algorithm: {$algorithm}");
-        }
-
-        $this->initiate('w');
-        $this->truncate(0);
-        $this->writeBinary($content);
-        $this->flush();
-
-        if ($this->atomicWriteEnabled) {
-            $this->close();
-        } elseif ($this->isRemoteTarget()) {
-            $this->syncWorkingCopyBack();
-        }
-
-        $fileHash = $this->isRemoteTarget()
-            ? FlysystemHelper::checksum($this->filename, $algorithm)
-            : hash_file($algorithm, $this->filename);
-        if (!is_string($fileHash) || !hash_equals(hash($algorithm, $content), $fileHash)) {
-            throw new FileAccessException("Checksum verification failed for {$this->filename}.");
-        }
-
-        return $this;
-    }
-
-    public function writeBinary(string $data): int
-    {
-        return $this->performWrite('binary', fn(): int|false => $this->writeBinaryData($data));
-    }
-
-    public function writeCharacters(string $characters): int
-    {
-        return $this->performWrite('characters', fn(): int|false => $this->writeCharacterData($characters));
-    }
-
-    /** @param list<string|int|float|bool|null> $row */
-    public function writeCsv(array $row, string $separator = ',', string $enclosure = '"', string $escape = '\\'): int
-    {
-        return $this->performWrite('csv', fn(): int|false => $this->writeCsvRow($row, $separator, $enclosure, $escape));
-    }
-
-    /**
-     * @param list<string|int|float|bool|null> $data
-     * @param list<int> $widths
-     */
-    public function writeFixedWidth(array $data, array $widths): int
-    {
-        if ($widths === [] || array_any($widths, static fn(int $width): bool => $width < 1)) {
-            throw new FileAccessException('Fixed-width definitions must be positive integers.');
-        }
-
-        return $this->performWrite('fixed-width', fn(): int|false => $this->writeFixedWidthData($data, $widths));
-    }
-
-    public function writeJson(mixed $data, bool $prettyPrint = false): int
-    {
-        return $this->performWrite('json', fn(): int|false => $this->writeJsonLineData($data, $prettyPrint));
-    }
-
-    /** @param array<int|string, mixed> $data */
-    public function writeJsonArray(array $data, bool $prettyPrint = false): int
-    {
-        return $this->performWrite('json-array', fn(): int|false => $this->writeJsonArrayData($data, $prettyPrint));
-    }
-
-    public function writeLine(string $content): int
-    {
-        return $this->performWrite('line', fn(): int|false => $this->writeLineData($content));
-    }
-
-    public function writeMatchingLine(string $content, string $pattern): int
-    {
-        return $this->performWrite('matching-line', fn(): int|false => $this->writeMatchingLineData($content, $pattern));
-    }
-
-    public function writeSerialized(mixed $data): int
-    {
-        return $this->performWrite('serialized', fn(): int|false => $this->writeSerializedData($data));
-    }
-
-    public function writeXml(SimpleXMLElement $element): int
-    {
-        if (!extension_loaded('simplexml')) {
-            throw new MissingExtensionException('XML writing requires ext-simplexml.');
-        }
-
-        return $this->performWrite('xml', fn(): int|false => $this->writeXmlData($element));
-    }
-
     /** @param resource $file */
     private function acquireLock($file, int $lockType, int $attempts, int $delay): void
     {
@@ -558,20 +460,6 @@ class SafeFileWriter implements Countable, Stringable, JsonSerializable
     private function isRemoteTarget(): bool
     {
         return PathHelper::hasScheme($this->filename) || (FlysystemHelper::hasDefaultFilesystem() && !PathHelper::isAbsolute($this->filename));
-    }
-
-    /** @param callable(): (int|false) $write */
-    private function performWrite(string $type, callable $write): int
-    {
-        $this->initiate($this->append ? 'a' : 'w');
-        $written = $write();
-        if ($written === false) {
-            throw new FileAccessException("Unable to perform {$type} write for {$this->filename}.");
-        }
-        $this->writeInitialized = true;
-        $this->trackWriteType($type);
-
-        return $written;
     }
 
     private function preloadRemoteAppendSourceIfNeeded(): void
