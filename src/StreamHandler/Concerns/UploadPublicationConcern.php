@@ -30,6 +30,15 @@ trait UploadPublicationConcern
         return $target;
     }
 
+    private function cleanupFailedUploadStage(string $path, \Throwable $failure): void
+    {
+        try {
+            $this->deleteIncomingFile($path);
+        } catch (\Throwable) {
+            throw new UploadException('Upload failed and owned staging cleanup also failed.', 0, $failure);
+        }
+    }
+
     private function commitLocalPublication(
         string $source,
         string $destination,
@@ -134,12 +143,16 @@ trait UploadPublicationConcern
     {
         $temporary = $destination . '.pathwise-upload-' . bin2hex(random_bytes(16)) . '.tmp';
         $sourceSize = $this->storageSize($source);
+        $stageOwned = false;
+        $moveAttempted = false;
+        $published = false;
 
         try {
             if ($this->storageFileExists($destination) || $this->storageFileExists($temporary)) {
                 throw new UploadException('Upload publication target already exists.');
             }
 
+            $stageOwned = true;
             $this->storageCopy($source, $temporary);
             if ($this->storageSize($temporary) !== $sourceSize || $this->storageSize($source) !== $sourceSize) {
                 throw new UploadException('Upload changed during controlled publication.');
@@ -158,18 +171,26 @@ trait UploadPublicationConcern
                 throw new UploadException('Upload publication target already exists.');
             }
 
+            $moveAttempted = true;
             $this->moveStoragePath($temporary, $destination);
+            $published = true;
             $this->deleteIncomingFile($source);
         } catch (\Throwable $exception) {
-            if ($this->storageFileExists($temporary)) {
-                $this->storageDelete($temporary);
+            if ($published) {
+                throw new UploadException('Upload was published but source cleanup failed.', 0, $exception);
             }
 
-            if ($exception instanceof UploadException) {
-                throw $exception;
+            $failure = $moveAttempted
+                ? new UploadException('Upload publication outcome is uncertain; reconcile the destination before retrying.', 0, $exception)
+                : $exception;
+            if ($stageOwned) {
+                $this->cleanupFailedUploadStage($temporary, $failure);
+            }
+            if ($failure instanceof UploadException) {
+                throw $failure;
             }
 
-            throw new UploadException('Failed to publish incoming file.', 0, $exception);
+            throw new UploadException('Failed to publish incoming file.', 0, $failure);
         }
     }
 

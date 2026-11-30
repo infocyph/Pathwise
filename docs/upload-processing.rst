@@ -186,6 +186,14 @@ adapter can provide. It verifies size and checksum when the adapter exposes that
 capability, but it does not claim POSIX atomic rename, inode identity, symlink or
 Unix-mode guarantees for remote storage.
 
+If a remote move throws, the destination may already have been published.
+Pathwise reports an uncertain outcome rather than retrying the move, and never
+deletes a destination to compensate for this uncertainty. Reconcile destination
+content before retrying. Only a stage allocated by the current operation is
+eligible for failure cleanup; a failed cleanup is reported with the original
+publication failure in the exception chain. Trusted ingest retains its original
+source when publication fails.
+
 Resumable Uploads
 -----------------
 

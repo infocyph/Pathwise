@@ -545,3 +545,97 @@ test('chunk sessions enforce the cumulative upload limit before persisting repla
 
     expect(file_get_contents($destination))->toBe('abdef');
 });
+
+test('remote upload failure preserves source and never deletes an unowned stage', function (string $fault): void {
+    $failure = new RuntimeException('Injected primary publication failure.');
+    $adapter = new class($this->uploadDir . DIRECTORY_SEPARATOR . 'remote', $fault, $failure) extends LocalFilesystemAdapter {
+        public int $stageDeletes = 0;
+
+        public bool $writeAttempted = false;
+
+        public function __construct(string $root, private readonly string $fault, private readonly RuntimeException $failure)
+        {
+            parent::__construct($root);
+        }
+
+        #[\Override]
+        public function fileExists(string $path): bool
+        {
+            if (str_contains($path, '.pathwise-upload-')) {
+                if ($this->fault === 'collision') {
+                    return true;
+                }
+                if ($this->fault === 'cleanup' && $this->writeAttempted) {
+                    throw new RuntimeException('Injected cleanup failure.');
+                }
+            }
+
+            return parent::fileExists($path);
+        }
+
+        /** @param resource $contents */
+        #[\Override]
+        public function writeStream(string $path, $contents, Config $config): void
+        {
+            if (str_contains($path, '.pathwise-upload-')) {
+                $this->writeAttempted = true;
+                if ($this->fault === 'cleanup') {
+                    throw $this->failure;
+                }
+            }
+            parent::writeStream($path, $contents, $config);
+        }
+
+        #[\Override]
+        public function move(string $source, string $destination, Config $config): void
+        {
+            parent::move($source, $destination, $config);
+            if ($this->fault === 'move-after') {
+                throw $this->failure;
+            }
+        }
+
+        #[\Override]
+        public function delete(string $path): void
+        {
+            if (str_contains($path, '.pathwise-upload-')) {
+                $this->stageDeletes++;
+            }
+            parent::delete($path);
+        }
+    };
+    $filesystem = new Filesystem($adapter);
+    FlysystemHelper::mount('publication', $filesystem);
+    $this->uploadProcessor->setDirectorySettings('publication://uploads', false, $this->uploadDir);
+    $this->uploadProcessor->setValidationSettings(['text/plain'], 1024);
+    $this->uploadProcessor->setNamingStrategy('hash');
+    $source = $this->uploadDir . DIRECTORY_SEPARATOR . 'source.txt';
+    file_put_contents($source, 'publication payload');
+
+    $caught = null;
+    try {
+        $this->uploadProcessor->ingestFile([
+            'error' => UPLOAD_ERR_OK,
+            'size' => filesize($source),
+            'tmp_name' => $source,
+            'name' => 'source.txt',
+        ]);
+    } catch (UploadException $exception) {
+        $caught = $exception;
+    }
+
+    $message = match ($fault) {
+        'collision' => 'already exists',
+        'cleanup' => 'staging cleanup also failed',
+        default => 'outcome is uncertain',
+    };
+    expect($caught?->getMessage())->toContain($message)
+        ->and($caught?->getPrevious())->toBe($fault === 'collision' ? null : $failure)
+        ->and(file_get_contents($source))->toBe('publication payload')
+        ->and($adapter->stageDeletes)->toBe(0);
+    $destination = 'uploads/upload_' . hash('sha256', 'publication payload') . '.txt';
+    expect($filesystem->fileExists($destination))->toBe($fault === 'move-after');
+    if ($fault === 'move-after') {
+        expect($filesystem->read($destination))->toBe('publication payload');
+    }
+})->with(['collision', 'cleanup', 'move-after']);

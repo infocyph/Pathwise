@@ -150,9 +150,7 @@ class UploadProcessor
                 $this->validateFinalizedUpload($stagingPath);
                 $destination = $this->finalizeIncomingFile($stagingPath, $extension);
             } catch (\Throwable $exception) {
-                if ($this->storageFileExists($stagingPath)) {
-                    $this->storageDelete($stagingPath);
-                }
+                $this->cleanupFailedUploadStage($stagingPath, $exception);
 
                 throw $exception;
             }
