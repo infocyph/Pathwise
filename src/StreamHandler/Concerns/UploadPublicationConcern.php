@@ -11,6 +11,9 @@ use Infocyph\Pathwise\Utils\PathHelper;
 
 trait UploadPublicationConcern
 {
+    /**
+     * @throws UploadException
+     */
     private function assertLocalPublicationTarget(string $destination): string
     {
         $root = $this->storageDirectLocalPath($this->uploadDir);
@@ -30,6 +33,9 @@ trait UploadPublicationConcern
         return $target;
     }
 
+    /**
+     * @throws UploadException
+     */
     private function assertPublicationStageIntegrity(string $source, string $temporary, int $sourceSize): void
     {
         if ($this->storageSize($temporary) !== $sourceSize || $this->storageSize($source) !== $sourceSize) {
@@ -47,6 +53,9 @@ trait UploadPublicationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function cleanupFailedUploadStage(string $path, \Throwable $failure): void
     {
         try {
@@ -56,6 +65,9 @@ trait UploadPublicationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function commitLocalPublication(
         string $source,
         string $destination,
@@ -84,6 +96,9 @@ trait UploadPublicationConcern
         $this->deleteIncomingFile($source);
     }
 
+    /**
+     * @throws UploadException
+     */
     private function copyLocalPublicationStage(string $source, string $temporary, int $sourceSize): void
     {
         $input = $this->storageReadStream($source);
@@ -114,6 +129,9 @@ trait UploadPublicationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function finalizeLocalPermissions(string $path): void
     {
         clearstatcache(true, $path);
@@ -127,6 +145,12 @@ trait UploadPublicationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \League\Flysystem\UnableToMoveFile
+     * @throws \RuntimeException
+     */
     private function moveStoragePath(string $source, string $destination): void
     {
         $sourceResolution = $this->storageResolution($source);
@@ -156,6 +180,9 @@ trait UploadPublicationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function publishAdapterUpload(string $source, string $destination): void
     {
         $temporary = $destination . '.pathwise-upload-' . bin2hex(random_bytes(16)) . '.tmp';
@@ -212,6 +239,9 @@ trait UploadPublicationConcern
         $this->publishAdapterUpload($source, $destination);
     }
 
+    /**
+     * @throws UploadException
+     */
     private function publishLocalUpload(string $source, string $destination): void
     {
         $target = $this->assertLocalPublicationTarget($destination);
@@ -244,6 +274,9 @@ trait UploadPublicationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function securePublishedDirectory(string $path): void
     {
         $mode = $this->publishedDirectoryMode();
@@ -267,6 +300,9 @@ trait UploadPublicationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function secureUploadStagingDirectory(string $path): void
     {
         if (!$this->isStrictUntrustedProfile()) {
@@ -279,6 +315,9 @@ trait UploadPublicationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function secureUploadStagingFile(string $path): void
     {
         if (!$this->isStrictUntrustedProfile()) {

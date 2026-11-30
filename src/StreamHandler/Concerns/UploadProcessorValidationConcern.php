@@ -27,7 +27,11 @@ trait UploadProcessorValidationConcern
     use UploadPublicationConcern;
     use UploadTrustPolicyConcern;
 
-    /** Get a unique destination for the uploaded file. */
+    /**
+     * Get a unique destination for the uploaded file.
+     *
+     * @throws UploadException
+     */
     private function buildDestination(string $fileName): string
     {
         $subDir = $this->useDateDirectories ? date('Y/m/d') : '';
@@ -74,6 +78,9 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function copyStorageInspectionInput(
         string $filePath,
         string $target,
@@ -123,6 +130,9 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function finalizeIncomingFile(string $source, string $extension): string
     {
         if ($this->namingStrategy === 'hash') {
@@ -165,7 +175,11 @@ trait UploadProcessorValidationConcern
         throw new UploadException('Unable to allocate a unique upload destination.');
     }
 
-    /** Get the MIME type of a file. */
+    /**
+     * Get the MIME type of a file.
+     *
+     * @throws UploadException
+     */
     private function getFileMimeType(string $filePath): string
     {
         $mimeType = $this->storageMimeType($filePath);
@@ -182,6 +196,9 @@ trait UploadProcessorValidationConcern
         return str_starts_with($fileType, 'image/');
     }
 
+    /**
+     * @throws UploadException
+     */
     private function malwareScanDigest(string $path): string
     {
         $digest = hash_file('sha256', $path);
@@ -192,7 +209,11 @@ trait UploadProcessorValidationConcern
         return $digest;
     }
 
-    /** @return array{string, string} */
+    /**
+     * @return array{string, string}
+     * @throws UploadException
+     * @throws \Throwable
+     */
     private function materializeMalwareScanInput(string $filePath, int $expectedSize): array
     {
         $root = PathHelper::toAbsolutePath(sys_get_temp_dir());
@@ -227,6 +248,9 @@ trait UploadProcessorValidationConcern
         return [$target, $directory];
     }
 
+    /**
+     * @throws UploadException
+     */
     private function moveIncomingFile(string $source, string $destination): void
     {
         $directDestination = $this->storageDirectLocalPath($destination);
@@ -301,6 +325,9 @@ trait UploadProcessorValidationConcern
         return array_values(array_unique($normalized));
     }
 
+    /**
+     * @throws UploadException
+     */
     private function normalizeUploadSize(int|string $size): int
     {
         if (is_int($size)) {
@@ -323,6 +350,9 @@ trait UploadProcessorValidationConcern
         return $normalized;
     }
 
+    /**
+     * @throws UploadException
+     */
     private function performMalwareScan(
         \Infocyph\Pathwise\StreamHandler\MalwareScannerInterface $scanner,
         MalwareScanRequest $request,
@@ -334,7 +364,10 @@ trait UploadProcessorValidationConcern
         }
     }
 
-    /** @return array{string, bool} */
+    /**
+     * @return array{string, bool}
+     * @throws UploadException
+     */
     private function prepareImagePathForInspection(string $filePath, int $expectedSize): array
     {
         $directLocalPath = $this->storageDirectLocalPath($filePath);
@@ -389,6 +422,9 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function scanForMalware(string $filePath, string $extension, int $expectedSize): void
     {
         if ($this->malwareScanMode === MalwareScanMode::OFF) {
@@ -467,6 +503,9 @@ trait UploadProcessorValidationConcern
         $this->validateMagicSignatureForExtension($filePath, $normalizedExtension);
     }
 
+    /**
+     * @throws UploadException
+     */
     private function validateDirectoryPath(string $path): string
     {
         if ($path === '' || str_contains($path, "\0")) {
@@ -479,6 +518,8 @@ trait UploadProcessorValidationConcern
     /**
      * @param array<string, mixed> $file
      * @return array{error: int, size: int, tmp_name: string, name: string}
+     * @throws UploadException
+     * @throws FileSizeExceededException
      */
     private function validateFile(array $file): array
     {
@@ -517,6 +558,9 @@ trait UploadProcessorValidationConcern
         ];
     }
 
+    /**
+     * @throws UploadException
+     */
     private function validateFileExtension(string $extension): void
     {
         $normalized = $this->normalizeExtension($extension);
@@ -533,7 +577,11 @@ trait UploadProcessorValidationConcern
         ));
     }
 
-    /** Validate file size. */
+    /**
+     * Validate file size.
+     *
+     * @throws FileSizeExceededException
+     */
     private function validateFileSize(int $size): void
     {
         if ($size > $this->maxFileSize) {
@@ -541,7 +589,11 @@ trait UploadProcessorValidationConcern
         }
     }
 
-    /** Validate the file type. */
+    /**
+     * Validate the file type.
+     *
+     * @throws UploadException
+     */
     private function validateFileType(string $fileType): void
     {
         if ($this->allowedFileTypes === []) {
@@ -558,7 +610,11 @@ trait UploadProcessorValidationConcern
         $this->validateUploadedPayload($destination, $extension);
     }
 
-    /** Validate image dimensions. */
+    /**
+     * Validate image dimensions.
+     *
+     * @throws UploadException
+     */
     private function validateImageDimensions(string $filePath, int $expectedSize): void
     {
         [$pathForInspection, $cleanup] = $this->prepareImagePathForInspection($filePath, $expectedSize);
@@ -584,6 +640,9 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function validateMagicSignatureForExtension(string $filePath, string $extension): void
     {
         $header = $this->readHeaderBytes($filePath, 16);
@@ -608,6 +667,9 @@ trait UploadProcessorValidationConcern
         }
     }
 
+    /**
+     * @throws UploadException
+     */
     private function validateMimeTypeMatchesExtension(string $fileType, string $extension): void
     {
         $allowedMimes = match ($extension) {
