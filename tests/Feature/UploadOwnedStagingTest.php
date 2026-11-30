@@ -116,3 +116,32 @@ test('materialized upload identity rejects same-size staged mutation', function 
         $materialization->cleanup();
     }
 });
+
+test('local publication stage ownership begins only after exclusive creation', function (): void {
+    $source = PathHelper::join($this->sourceDir, 'payload.txt');
+    $stage = PathHelper::join($this->uploadDir, 'existing-stage.txt');
+    file_put_contents($source, 'payload');
+    file_put_contents($stage, 'foreign-content');
+    $copy = new ReflectionMethod(UploadProcessor::class, 'copyLocalPublicationStage');
+    $owned = false;
+
+    expect(function () use ($copy, $source, $stage, &$owned): void {
+        $copy->invokeArgs($this->processor, [$source, $stage, 7, &$owned]);
+    })
+        ->toThrow(UploadException::class, 'Unable to create destination-side upload staging file')
+        ->and($owned)->toBeFalse()
+        ->and(file_get_contents($stage))->toBe('foreign-content')
+        ->and(file_get_contents($source))->toBe('payload');
+
+    $freshStage = PathHelper::join($this->uploadDir, 'fresh-stage.txt');
+    try {
+        $copy->invokeArgs($this->processor, [$source, $freshStage, 7, &$owned]);
+
+        expect($owned)->toBeTrue()
+            ->and(file_get_contents($freshStage))->toBe('payload');
+    } finally {
+        if ($owned && is_file($freshStage)) {
+            unlink($freshStage);
+        }
+    }
+});

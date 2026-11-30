@@ -99,17 +99,17 @@ trait UploadPublicationConcern
     /**
      * @throws UploadException
      */
-    private function copyLocalPublicationStage(string $source, string $temporary, int $sourceSize): void
+    private function copyLocalPublicationStage(string $source, string $temporary, int $sourceSize, bool &$stageOwned): void
     {
         $input = $this->storageReadStream($source);
-        $output = fopen($temporary, 'xb');
-        if (!is_resource($output)) {
-            fclose($input);
-
-            throw new UploadException('Unable to create destination-side upload staging file.');
-        }
+        $output = null;
 
         try {
+            $output = $this->runSilently(static fn() => fopen($temporary, 'xb'));
+            if (!is_resource($output)) {
+                throw new UploadException('Unable to create destination-side upload staging file.');
+            }
+            $stageOwned = true;
             if (!$this->runSilently(static fn(): bool => chmod($temporary, 0600))) {
                 throw new UploadException('Unable to secure destination-side upload staging file.');
             }
@@ -125,7 +125,9 @@ trait UploadPublicationConcern
             }
         } finally {
             fclose($input);
-            fclose($output);
+            if (is_resource($output)) {
+                fclose($output);
+            }
         }
     }
 
@@ -264,11 +266,13 @@ trait UploadPublicationConcern
         $sourceSize = $this->storageSize($source);
         $temporary = PathHelper::join(dirname($target), '.pathwise-upload-' . bin2hex(random_bytes(16)) . '.tmp');
 
+        $stageOwned = false;
+
         try {
-            $this->copyLocalPublicationStage($source, $temporary, $sourceSize);
+            $this->copyLocalPublicationStage($source, $temporary, $sourceSize, $stageOwned);
             $this->commitLocalPublication($source, $destination, $temporary, $sourceSize);
         } finally {
-            if (is_file($temporary) || is_link($temporary)) {
+            if ($stageOwned && (is_file($temporary) || is_link($temporary))) {
                 $this->runSilently(static fn(): bool => unlink($temporary));
             }
         }
