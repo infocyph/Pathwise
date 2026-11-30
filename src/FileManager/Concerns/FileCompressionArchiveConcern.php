@@ -490,7 +490,10 @@ trait FileCompressionArchiveConcern
             FlysystemHelper::writeStream($entry['target'], $stream);
             $createdFiles[] = $entry['target'];
         } finally {
-            fclose($stream);
+            /** @psalm-var resource|closed-resource $stream */
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
         }
     }
 

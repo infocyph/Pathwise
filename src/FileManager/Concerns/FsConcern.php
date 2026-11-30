@@ -18,8 +18,8 @@ trait FsConcern
 
         try {
             FlysystemHelper::copy($sourcePath, $localTarget);
-        } catch (\Throwable) {
-            throw new CompressionException("Unable to read source path: {$sourcePath}");
+        } catch (\Throwable $cause) {
+            throw new CompressionException("Unable to read source path: {$sourcePath}", 0, $cause);
         }
     }
 
@@ -103,10 +103,10 @@ trait FsConcern
 
         try {
             $this->doCopyFlysystemFileToLocal($normalizedSource, $tempFile);
-        } catch (\Throwable) {
+        } catch (\Throwable $cause) {
             $this->doUnlinkFileSilently($tempFile);
 
-            throw new CompressionException("Unable to localize source path: {$originalSource}");
+            throw new CompressionException("Unable to localize source path: {$originalSource}", 0, $cause);
         }
 
         return PathHelper::normalize($tempFile);
@@ -168,8 +168,10 @@ trait FsConcern
         if (!$create && FlysystemHelper::fileExists($this->zipFilePath)) {
             try {
                 $this->doCopyFlysystemFileToLocal($this->zipFilePath, $normalizedTemp);
-            } catch (\Throwable) {
-                throw new CompressionException("Unable to read ZIP archive: {$this->zipFilePath}");
+            } catch (\Throwable $cause) {
+                $this->doUnlinkFileSilently($normalizedTemp);
+
+                throw new CompressionException("Unable to read ZIP archive: {$this->zipFilePath}", 0, $cause);
             }
         } elseif (!$create) {
             $this->doUnlinkFileSilently($normalizedTemp);

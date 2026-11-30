@@ -274,7 +274,10 @@ trait DirectoryOperationsZipConcern
         try {
             FlysystemHelper::writeStream($destination, $stream);
         } finally {
-            fclose($stream);
+            /** @psalm-var resource|closed-resource $stream */
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
             if (is_file($zipPath)) {
                 $this->unlinkFileSilently($zipPath);
             }
@@ -295,10 +298,10 @@ trait DirectoryOperationsZipConcern
 
         try {
             FlysystemHelper::copy($source, $tempSource);
-        } catch (\Throwable) {
+        } catch (\Throwable $cause) {
             $this->unlinkFileSilently($tempSource);
 
-            throw new DirectoryOperationException("Unable to read ZIP source: {$source}");
+            throw new DirectoryOperationException("Unable to read ZIP source: {$source}", 0, $cause);
         }
 
         return [$tempSource, true];
@@ -368,7 +371,10 @@ trait DirectoryOperationsZipConcern
             FlysystemHelper::writeStream($entry['target'], $stream);
             $createdFiles[] = $entry['target'];
         } finally {
-            fclose($stream);
+            /** @psalm-var resource|closed-resource $stream */
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
         }
     }
 

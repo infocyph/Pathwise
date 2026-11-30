@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use Infocyph\Pathwise\DirectoryManager\DirectoryOperations;
 use Infocyph\Pathwise\Exceptions\FileAccessException;
+use Infocyph\Pathwise\FileManager\FileCompression;
 use Infocyph\Pathwise\Storage\StorageContext;
 use Infocyph\Pathwise\StreamHandler\Concerns\StorageContextRoutingConcern;
 use Infocyph\Pathwise\Utils\FlysystemHelper;
@@ -210,6 +212,21 @@ test('owned transfer streams close on success and failure', function (bool $clos
     expect($filesystem->read('context.txt'))->toBe('stream-content')
         ->and(is_resource($adapter->observedStream))->toBeFalse();
 
+    $directory = new DirectoryOperations($source);
+    $archivePath = $this->helperDir . DIRECTORY_SEPARATOR . 'payload.zip';
+    $directory->zip($archivePath);
+    $directory->zip('stream-target://payload.zip');
+    expect(is_resource($adapter->observedStream))->toBeFalse();
+
+    (new DirectoryOperations('stream-target://directory-extract'))->unzip($archivePath);
+    expect($filesystem->read('directory-extract/payload.txt'))->toBe('stream-content')
+        ->and(is_resource($adapter->observedStream))->toBeFalse();
+
+    $archive = new FileCompression($archivePath);
+    $archive->decompress('stream-target://archive-extract');
+    expect($filesystem->read('archive-extract/payload.txt'))->toBe('stream-content')
+        ->and(is_resource($adapter->observedStream))->toBeFalse();
+
     $failure = new RuntimeException('Injected write failure.');
     $adapter->failure = $failure;
 
@@ -225,6 +242,15 @@ test('owned transfer streams close on success and failure', function (bool $clos
         },
         static function () use ($processor, $payload): void {
             $processor->copy($payload, 'target://context.txt');
+        },
+        static function () use ($directory): void {
+            $directory->zip('stream-target://failed.zip');
+        },
+        static function () use ($archivePath): void {
+            (new DirectoryOperations('stream-target://failed-directory'))->unzip($archivePath);
+        },
+        static function () use ($archive): void {
+            $archive->decompress('stream-target://failed-extract');
         },
     ] as $transfer) {
         $caught = null;
