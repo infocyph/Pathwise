@@ -46,7 +46,10 @@ final class StorageFactory
         'ziparchive' => ['package' => 'league/flysystem-ziparchive', 'adapter_class' => 'League\\Flysystem\\ZipArchive\\ZipArchiveAdapter'],
     ];
 
-    /** @internal Reserved names for removed SFTP v2 driver. */
+    /**
+     * @internal Reserved names for removed SFTP v2 driver.
+     * @throws \InvalidArgumentException
+     */
     public static function assertNotRetiredDriver(string $driver): void
     {
         if (in_array(strtolower(trim($driver)), ['sftp-v2', 'sftp2'], true)) {
@@ -54,7 +57,10 @@ final class StorageFactory
         }
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     * @throws \InvalidArgumentException
+     */
     public static function createFilesystem(array $config): FilesystemOperator
     {
         self::assertUnambiguousConfig($config);
@@ -101,7 +107,10 @@ final class StorageFactory
         return self::OFFICIAL_DRIVERS[$normalized]['package'] ?? null;
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     * @throws \InvalidArgumentException
+     */
     private static function assertUnambiguousConfig(array $config): void
     {
         $hasFilesystem = array_key_exists('filesystem', $config);
@@ -126,7 +135,10 @@ final class StorageFactory
         return self::DRIVER_ALIASES[$normalized] ?? $normalized;
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     * @throws \InvalidArgumentException
+     */
     private static function createLocalFilesystem(array $config): FilesystemOperator
     {
         $root = $config['root'] ?? null;
@@ -148,7 +160,10 @@ final class StorageFactory
         return self::createLocalFilesystem($config);
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     * @throws \InvalidArgumentException
+     */
     private static function createOfficialFilesystem(string $driver, array $config): FilesystemOperator
     {
         $driver = self::canonicalDriverName($driver);
@@ -211,7 +226,10 @@ final class StorageFactory
         return $adapter;
     }
 
-    /** @param array<string, mixed> $config */
+    /**
+     * @param array<string, mixed> $config
+     * @throws \InvalidArgumentException
+     */
     private static function resolveDriver(array $config): string
     {
         $driverInput = $config['driver'] ?? 'local';
@@ -231,6 +249,7 @@ final class StorageFactory
     /**
      * @param array<string, mixed> $config
      * @return array<string, mixed>
+     * @throws \InvalidArgumentException
      */
     private static function resolveOptions(array $config): array
     {
@@ -265,6 +284,7 @@ final class StorageFactory
      * @param array<string, mixed> $config
      * @param class-string<T> $expectedClass
      * @return T|null
+     * @throws \InvalidArgumentException
      */
     private static function resolveTypedConfigObject(array $config, string $key, string $expectedClass): ?object
     {

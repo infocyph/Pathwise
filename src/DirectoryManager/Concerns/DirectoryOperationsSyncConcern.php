@@ -22,6 +22,10 @@ trait DirectoryOperationsSyncConcern
     {
         $this->runSilently(static fn(): bool => chmod($path, $permissions));
     }
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \League\Flysystem\FilesystemException
+     */
 
     private function assertSourceDirectoryExists(): void
     {
@@ -29,6 +33,10 @@ trait DirectoryOperationsSyncConcern
             throw new DirectoryOperationException("Source directory does not exist: {$this->path}");
         }
     }
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \League\Flysystem\FilesystemException
+     */
 
     private function assertZipSourceExists(string $source): void
     {
@@ -36,6 +44,10 @@ trait DirectoryOperationsSyncConcern
             throw new DirectoryOperationException("ZIP source does not exist: {$source}");
         }
     }
+    /**
+     * @throws \Infocyph\Pathwise\Exceptions\NativeExecutionException
+     * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException
+     */
 
     private function attemptNativeCopy(string $destination, ?callable $progress): bool
     {
@@ -77,6 +89,7 @@ trait DirectoryOperationsSyncConcern
             && $this->isLocalPath($this->path)
             && $this->isLocalPath($destination);
     }
+    /** @throws \League\Flysystem\FilesystemException */
 
     private function checksumsMatch(string $sourcePath, string $targetPath): bool
     {
@@ -92,6 +105,10 @@ trait DirectoryOperationsSyncConcern
             $this->unlinkFileSilently($path);
         }
     }
+    /**
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
+     */
 
     private function copyIfSyncRequired(
         string $sourcePath,
@@ -125,6 +142,7 @@ trait DirectoryOperationsSyncConcern
     /**
      * @param array<string, string> $sourceEntries
      * @param array<string, list<string>> $report
+     * @throws \League\Flysystem\FilesystemException
      */
     private function deleteSyncOrphans(string $destination, array $sourceEntries, array &$report): void
     {
@@ -249,6 +267,7 @@ trait DirectoryOperationsSyncConcern
      * @param StorageEntry $item
      * @param array<string, string> $sourceEntries
      * @param array<string, list<string>> $report
+     * @throws \League\Flysystem\FilesystemException
      */
     private function syncOneItem(
         string $destination,

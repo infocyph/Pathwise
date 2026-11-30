@@ -76,6 +76,10 @@ class DirectoryOperations
      * Copies the contents of the directory to the specified destination.
      *
      * @param string $destination The path to the destination directory.
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \InvalidArgumentException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
      */
     public function copy(string $destination, ?callable $progress = null): self
     {
@@ -107,6 +111,8 @@ class DirectoryOperations
      *
      * @param int $permissions The permissions to set for the newly created directory.
      * @param bool $recursive Whether to create the directory recursively.
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \League\Flysystem\FilesystemException
      */
     public function create(int $permissions = 0755, bool $recursive = true): self
     {
@@ -130,6 +136,7 @@ class DirectoryOperations
      * Creates a temporary directory with a unique name in the system's temporary directory.
      *
      * @return string The path to the temporary directory.
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
      */
     public function createTempDir(): string
     {
@@ -145,6 +152,8 @@ class DirectoryOperations
      * Deletes the directory.
      *
      * @param bool $recursive Whether to delete the contents of the directory first.
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \League\Flysystem\FilesystemException
      */
     public function delete(bool $recursive = false): self
     {
@@ -245,6 +254,7 @@ class DirectoryOperations
      * Gets an iterator that traverses the local directory tree.
      *
      * @return RecursiveIteratorIterator<RecursiveDirectoryIterator> An iterator that traverses the directory tree.
+     * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException
      */
     public function getIterator(): RecursiveIteratorIterator
     {
@@ -263,6 +273,8 @@ class DirectoryOperations
      * Gets the current permissions of the directory.
      *
      * @return int The current permissions of the directory.
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException
      */
     public function getPermissions(): int
     {
@@ -315,6 +327,7 @@ class DirectoryOperations
      *
      * @param bool $deep Whether to list contents recursively. Defaults to true.
      * @return DirectoryListing<StorageAttributes> The directory listing.
+     * @throws \League\Flysystem\FilesystemException
      */
     public function listContentsListing(bool $deep = true): DirectoryListing
     {
@@ -336,6 +349,7 @@ class DirectoryOperations
      *
      * @param string $sortOrder The sort order of the contents. Defaults to 'asc'.
      * @return list<string> An array of the directory's contents, sorted by the given order.
+     * @throws \InvalidArgumentException
      */
     public function listSortedContents(string $sortOrder = 'asc'): array
     {
@@ -362,6 +376,10 @@ class DirectoryOperations
      * Moves the directory to the given destination.
      *
      * @param string $destination The path to move the directory to.
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \InvalidArgumentException
+     * @throws \League\Flysystem\FilesystemException
+     * @throws \RuntimeException
      */
     public function move(string $destination): self
     {
@@ -418,6 +436,8 @@ class DirectoryOperations
      * Set the permissions of the directory to the given value.
      *
      * @param int $permissions The new permissions for the directory.
+     * @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException
+     * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException
      */
     public function setPermissions(int $permissions): self
     {
@@ -439,6 +459,7 @@ class DirectoryOperations
      *
      * @param string $visibility The visibility to set (e.g., 'public' or 'private').
      * @return self This instance for method chaining.
+     * @throws \League\Flysystem\FilesystemException
      */
     public function setVisibility(string $visibility): self
     {
@@ -542,6 +563,7 @@ class DirectoryOperations
      *
      * @return string|null The visibility, or null if not available.
      * @throws DirectoryOperationException If the directory does not exist.
+     * @throws \League\Flysystem\FilesystemException
      */
     public function visibility(): ?string
     {
@@ -556,6 +578,7 @@ class DirectoryOperations
      * Zip the contents of the directory to a file.
      *
      * @param string $destination The path to the zip file.
+     * @throws \Throwable
      */
     public function zip(string $destination): self
     {
@@ -595,6 +618,7 @@ class DirectoryOperations
 
         return $this;
     }
+    /** @throws \Infocyph\Pathwise\Exceptions\DirectoryOperationException */
 
     private function assertDestinationOutsideSource(string $destination, string $operation): void
     {
@@ -631,7 +655,10 @@ class DirectoryOperations
         }
     }
 
-    /** @param array<string, mixed> $criteria */
+    /**
+     * @param array<string, mixed> $criteria
+     * @throws \InvalidArgumentException
+     */
     private function optionalIntegerFindCriterion(array $criteria, string $name): ?int
     {
         if (!array_key_exists($name, $criteria)) {
@@ -645,7 +672,10 @@ class DirectoryOperations
         return $value;
     }
 
-    /** @param array<string, mixed> $criteria */
+    /**
+     * @param array<string, mixed> $criteria
+     * @throws \InvalidArgumentException
+     */
     private function optionalStringFindCriterion(array $criteria, string $name): ?string
     {
         if (!array_key_exists($name, $criteria)) {
@@ -662,6 +692,8 @@ class DirectoryOperations
     /**
      * @param array<string, mixed> $criteria
      * @return FindCriteria
+     * @throws \Infocyph\Pathwise\Exceptions\UnsupportedStorageOperationException
+     * @throws \InvalidArgumentException
      */
     private function validateFindCriteria(array $criteria, bool $isWindows): array
     {
