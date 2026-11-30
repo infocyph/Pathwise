@@ -175,11 +175,16 @@ See :doc:`malware-scanning` and :doc:`trust-boundaries`.
 Controlled Publication
 ----------------------
 
-For direct-local storage Pathwise publishes with atomic rename when the staged
-source and target filesystem permit it. When a local cross-device rename is not
-possible, Pathwise copies to an exclusive destination-side temporary file,
-flushes/verifies it, rechecks canonical containment, then atomically renames the
-temporary file into place. Partial temporary artifacts are cleaned on failure.
+For direct-local uploads Pathwise atomically creates a hard link to the verified
+staged file without replacing an existing destination, then removes the stage.
+When a direct link is unavailable (for example, across filesystems), Pathwise
+copies to an exclusive destination-side temporary file, flushes/verifies it,
+rechecks canonical containment, and publishes using the same no-replacement
+primitive. Filesystems without hard-link support fail closed rather than fall
+back to an overwriting rename. Strict publication permissions are applied before
+the destination is made visible. A cleanup failure after linking is reported as
+a published upload with failed cleanup; the destination is not rolled back.
+Partial temporary artifacts are cleaned on failure.
 
 For Flysystem/object storage, Pathwise uses temporary-object/move behavior the
 adapter can provide. It verifies size and checksum when the adapter exposes that

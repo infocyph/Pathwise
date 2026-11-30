@@ -161,3 +161,26 @@ test('local publication stage ownership begins only after exclusive creation', f
         }
     }
 });
+
+test('destination-side publication cannot replace a competing destination', function (): void {
+    $source = PathHelper::join($this->sourceDir, 'payload.txt');
+    $stage = PathHelper::join($this->uploadDir, 'stage.txt');
+    $target = PathHelper::join($this->uploadDir, 'target.txt');
+    file_put_contents($source, 'payload');
+    file_put_contents($stage, 'payload');
+    file_put_contents($target, 'foreign');
+    $commit = new ReflectionMethod(UploadProcessor::class, 'commitLocalPublication');
+
+    expect(fn () => $commit->invoke($this->processor, $source, $target, $stage, 7))
+        ->toThrow(UploadException::class, 'Upload publication target already exists.')
+        ->and(file_get_contents($target))->toBe('foreign')
+        ->and(file_get_contents($stage))->toBe('payload')
+        ->and(file_get_contents($source))->toBe('payload');
+
+    unlink($target);
+    $commit->invoke($this->processor, $source, $target, $stage, 7);
+
+    expect(file_get_contents($target))->toBe('payload')
+        ->and(is_file($stage))->toBeFalse()
+        ->and(is_file($source))->toBeFalse();
+});

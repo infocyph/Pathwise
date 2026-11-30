@@ -23,7 +23,7 @@ Guidelines:
   of the payload, but not a full PHP string copy.
 
 Strict uploads still materialize once for the validation/publication pipeline.
-Same-filesystem local publication prefers rename. Cross-device local publication
+Same-filesystem local upload publication uses no-replacement hard-link creation. Cross-device local publication
 uses a destination-side temporary file so a partially copied artifact is not
 published under its final name. Remote storage uses the strongest temporary
 object/move semantics exposed by the adapter without pretending those semantics

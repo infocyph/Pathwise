@@ -85,15 +85,16 @@ trait UploadPublicationConcern
         }
 
         $target = $this->assertLocalPublicationTarget($destination);
-        if (file_exists($target) || is_link($target)) {
-            throw new UploadException('Upload publication target already exists.');
-        }
-        if (!$this->runSilently(static fn(): bool => rename($temporary, $target))) {
-            throw new UploadException('Unable to atomically publish destination-side upload staging file.');
+        $this->finalizeLocalPermissions($temporary);
+        if (!$this->tryPublishLocalStage($temporary, $target)) {
+            throw new UploadException('Unable to atomically publish destination-side upload staging file without replacement.');
         }
 
-        $this->finalizeLocalPermissions($target);
-        $this->deleteIncomingFile($source);
+        try {
+            $this->deleteIncomingFile($source);
+        } catch (\Throwable $exception) {
+            throw new UploadException('Upload was published but source cleanup failed.', 0, $exception);
+        }
     }
 
     /**
@@ -138,7 +139,7 @@ trait UploadPublicationConcern
     {
         clearstatcache(true, $path);
         if (is_link($path) || !is_file($path)) {
-            throw new UploadException('Published upload is not a regular file.');
+            throw new UploadException('Upload publication stage is not a regular file.');
         }
 
         $mode = $this->publishedFileMode();
@@ -256,11 +257,11 @@ trait UploadPublicationConcern
             $directSource !== null
             && is_file($directSource)
             && !is_link($directSource)
-            && $this->runSilently(static fn(): bool => rename($directSource, $target))
         ) {
-            $this->finalizeLocalPermissions($target);
-
-            return;
+            $this->finalizeLocalPermissions($directSource);
+            if ($this->tryPublishLocalStage($directSource, $target)) {
+                return;
+            }
         }
 
         $sourceSize = $this->storageSize($source);
@@ -332,5 +333,25 @@ trait UploadPublicationConcern
         if ($directPath !== null && !$this->runSilently(static fn(): bool => chmod($directPath, 0600))) {
             throw new UploadException('Unable to secure upload staging file.');
         }
+    }
+
+    /**
+     * @throws UploadException
+     */
+    private function tryPublishLocalStage(string $stage, string $target): bool
+    {
+        if (!$this->runSilently(static fn(): bool => link($stage, $target))) {
+            clearstatcache(true, $target);
+            if (file_exists($target) || is_link($target)) {
+                throw new UploadException('Upload publication target already exists.');
+            }
+
+            return false;
+        }
+        if (!$this->runSilently(static fn(): bool => unlink($stage))) {
+            throw new UploadException('Upload was published but source cleanup failed.');
+        }
+
+        return true;
     }
 }
