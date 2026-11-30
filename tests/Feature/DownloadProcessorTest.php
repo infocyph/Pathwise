@@ -301,3 +301,18 @@ test('it blocks files below a hidden parent directory', function () {
     expect(fn () => $this->downloadProcessor->prepareDownload($path))
         ->toThrow(DownloadException::class, 'Hidden file downloads are blocked');
 });
+
+test('hidden download segments preserve dotfile policy without blocking ordinary dotted filenames', function (): void {
+    $processor = new DownloadProcessor();
+    $visible = $this->workingDir . DIRECTORY_SEPARATOR . 'report.final.txt';
+    file_put_contents($visible, 'visible');
+    expect($processor->prepareDownload($visible)->size)->toBe(7);
+
+    $hidden = $this->workingDir . DIRECTORY_SEPARATOR . '...hidden';
+    mkdir($hidden);
+    $file = $hidden . DIRECTORY_SEPARATOR . 'report.txt';
+    file_put_contents($file, 'hidden');
+
+    expect(fn () => $processor->prepareDownload($file))
+        ->toThrow(DownloadException::class, 'Hidden file downloads are blocked.');
+});

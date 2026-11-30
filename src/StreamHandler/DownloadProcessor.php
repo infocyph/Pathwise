@@ -81,7 +81,7 @@ class DownloadProcessor
 
         $resolvedFileName = $this->resolveDownloadName($downloadName, $normalizedPath);
         $disposition = $this->forceAttachment ? 'attachment' : 'inline';
-        $etag = $this->buildEtag($normalizedPath, $size, $lastModified);
+        $etag = sprintf('W/"%x-%x-%s"', $size, $lastModified, hash('sha256', $normalizedPath));
 
         $headers = [
             'Accept-Ranges' => $this->rangeRequestsEnabled ? 'bytes' : 'none',
@@ -307,13 +307,6 @@ class DownloadProcessor
         );
     }
 
-    private function buildEtag(string $path, int $size, int $lastModified): string
-    {
-        $fingerprint = hash('sha256', $path);
-
-        return sprintf('W/"%x-%x-%s"', $size, $lastModified, $fingerprint);
-    }
-
     /**
      * @throws DownloadException
      */
@@ -341,14 +334,7 @@ class DownloadProcessor
     private function isHiddenFile(string $path): bool
     {
         $location = preg_replace('/^[a-zA-Z0-9._-]+:\/\//', '', str_replace('\\', '/', $path)) ?? $path;
-        $segments = preg_split('/\/+/', trim($location, '/')) ?: [];
-
-        return array_any(
-            $segments,
-            static fn(string $segment): bool => $segment !== '.'
-                && $segment !== '..'
-                && str_starts_with($segment, '.'),
-        );
+        return preg_match('~(?:^|/)\.(?!\.?(?:/|$))~D', $location) === 1;
     }
 
     private function normalizeExtension(string $extension): string
