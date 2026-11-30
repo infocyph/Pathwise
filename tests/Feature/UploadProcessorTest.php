@@ -639,3 +639,65 @@ test('remote upload failure preserves source and never deletes an unowned stage'
         expect($filesystem->read($destination))->toBe('publication payload');
     }
 })->with(['collision', 'cleanup', 'move-after']);
+
+test('remote image inspection rejects incomplete or oversized streams and cleans staging', function (bool $oversized): void {
+    $adapter = new class($this->uploadDir . DIRECTORY_SEPARATOR . 'remote', $oversized) extends LocalFilesystemAdapter {
+        public mixed $inspectionStream = null;
+
+        public function __construct(string $root, private readonly bool $oversized)
+        {
+            parent::__construct($root);
+        }
+
+        /** @return resource */
+        #[\Override]
+        public function readStream(string $path)
+        {
+            $input = parent::readStream($path);
+            if (!str_starts_with(basename($path), '.assembled_')) {
+                return $input;
+            }
+
+            try {
+                $contents = stream_get_contents($input);
+            } finally {
+                fclose($input);
+            }
+            if (!is_string($contents)) {
+                throw new RuntimeException('Unable to read test image.');
+            }
+            $stream = fopen('php://temp', 'w+b');
+            if (!is_resource($stream)) {
+                throw new RuntimeException('Unable to open test stream.');
+            }
+            fwrite($stream, $this->oversized ? $contents . 'extra' : substr($contents, 0, 32));
+            rewind($stream);
+            $this->inspectionStream = $stream;
+
+            return $stream;
+        }
+    };
+    FlysystemHelper::mount('image-test', new Filesystem($adapter));
+    $this->uploadProcessor->setDirectorySettings('image-test://uploads', false, 'image-test://tmp');
+    $this->uploadProcessor->setValidationSettings(['image/png'], 1024);
+    $source = $this->uploadDir . DIRECTORY_SEPARATOR . 'image.part';
+    $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a+1sAAAAASUVORK5CYII=', true);
+    if (!is_string($image)) {
+        throw new RuntimeException('Invalid test image.');
+    }
+    file_put_contents($source, $image);
+    $this->uploadProcessor->processChunkUpload([
+        'error' => UPLOAD_ERR_OK,
+        'size' => filesize($source),
+        'tmp_name' => $source,
+        'name' => 'image.part',
+    ], 'image_session', 0, 1, 'image.png');
+
+    $temporaryPattern = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'pathwise_img_*';
+    $before = glob($temporaryPattern);
+    expect(fn () => $this->uploadProcessor->finalizeChunkUpload('image_session'))
+        ->toThrow(UploadException::class, 'Unable to inspect image dimensions')
+        ->and(glob($temporaryPattern))->toBe($before)
+        ->and(is_resource($adapter->inspectionStream))->toBeFalse()
+        ->and(FlysystemHelper::fileExists('image-test://tmp/pathwise_chunks/image_session/chunk_000000.part'))->toBeTrue();
+})->with([false, true]);

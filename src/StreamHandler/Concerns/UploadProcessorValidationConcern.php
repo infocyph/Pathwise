@@ -74,53 +74,35 @@ trait UploadProcessorValidationConcern
         }
     }
 
-    private function copyImageToInspectionFile(string $filePath, string $tempFile): void
-    {
-        $stream = $this->storageReadStream($filePath);
-        $target = fopen($tempFile, 'wb');
-        if (!is_resource($stream) || !is_resource($target)) {
-            if (is_resource($stream)) {
-                fclose($stream);
-            }
-            if (is_resource($target)) {
-                fclose($target);
-            }
-            $this->unlinkFileSilently($tempFile);
-
-            throw new UploadException('Unable to inspect image dimensions.');
+    private function copyStorageInspectionInput(
+        string $filePath,
+        string $target,
+        string $mode,
+        int $expectedSize,
+        string $failureMessage,
+    ): void {
+        if ($expectedSize < 0) {
+            throw new UploadException($failureMessage);
         }
 
-        stream_copy_to_stream($stream, $target);
-        fclose($stream);
-        fclose($target);
-    }
-
-    private function copyToMalwareScanInput(string $filePath, string $target): void
-    {
         $source = $this->storageReadStream($filePath);
-        $destination = fopen($target, 'xb');
-        if (!is_resource($source) || !is_resource($destination)) {
-            if (is_resource($source)) {
-                fclose($source);
-            }
-            if (is_resource($destination)) {
-                fclose($destination);
-            }
-
-            throw new UploadException('Unable to prepare malware scan input.');
-        }
 
         try {
-            if (stream_copy_to_stream($source, $destination) === false) {
-                throw new UploadException('Unable to prepare malware scan input.');
+            $destination = fopen($target, $mode);
+            if (!is_resource($destination)) {
+                throw new UploadException($failureMessage);
+            }
+
+            try {
+                $limit = $expectedSize === PHP_INT_MAX ? -1 : $expectedSize + 1;
+                if (stream_copy_to_stream($source, $destination, $limit) !== $expectedSize || !fflush($destination)) {
+                    throw new UploadException($failureMessage);
+                }
+            } finally {
+                fclose($destination);
             }
         } finally {
             fclose($source);
-            fclose($destination);
-        }
-
-        if (!$this->runSilently(static fn(): bool => chmod($target, 0600))) {
-            throw new UploadException('Unable to secure malware scan input.');
         }
     }
 
@@ -211,7 +193,7 @@ trait UploadProcessorValidationConcern
     }
 
     /** @return array{string, string} */
-    private function materializeMalwareScanInput(string $filePath): array
+    private function materializeMalwareScanInput(string $filePath, int $expectedSize): array
     {
         $root = PathHelper::toAbsolutePath(sys_get_temp_dir());
         $directory = '';
@@ -232,7 +214,10 @@ trait UploadProcessorValidationConcern
         $target = PathHelper::join($directory, 'payload');
 
         try {
-            $this->copyToMalwareScanInput($filePath, $target);
+            $this->copyStorageInspectionInput($filePath, $target, 'xb', $expectedSize, 'Unable to prepare malware scan input.');
+            if (!$this->runSilently(static fn(): bool => chmod($target, 0600))) {
+                throw new UploadException('Unable to secure malware scan input.');
+            }
         } catch (\Throwable $exception) {
             $this->cleanupMalwareScanInput($target, $directory);
 
@@ -350,7 +335,7 @@ trait UploadProcessorValidationConcern
     }
 
     /** @return array{string, bool} */
-    private function prepareImagePathForInspection(string $filePath): array
+    private function prepareImagePathForInspection(string $filePath, int $expectedSize): array
     {
         $directLocalPath = $this->storageDirectLocalPath($filePath);
         if ($directLocalPath !== null && is_file($directLocalPath)) {
@@ -362,7 +347,16 @@ trait UploadProcessorValidationConcern
             throw new UploadException('Unable to create temporary file for image validation.');
         }
 
-        $this->copyImageToInspectionFile($filePath, $tempFile);
+        try {
+            $this->copyStorageInspectionInput($filePath, $tempFile, 'wb', $expectedSize, 'Unable to inspect image dimensions.');
+        } catch (\Throwable $cause) {
+            $this->unlinkFileSilently($tempFile);
+            if ($cause instanceof UploadException) {
+                throw $cause;
+            }
+
+            throw new UploadException('Unable to inspect image dimensions.', 0, $cause);
+        }
 
         return [$tempFile, true];
     }
@@ -409,7 +403,7 @@ trait UploadProcessorValidationConcern
             return;
         }
 
-        [$scanPath, $scanDirectory] = $this->materializeMalwareScanInput($filePath);
+        [$scanPath, $scanDirectory] = $this->materializeMalwareScanInput($filePath, $expectedSize);
 
         try {
             $request = new MalwareScanRequest(
@@ -565,9 +559,9 @@ trait UploadProcessorValidationConcern
     }
 
     /** Validate image dimensions. */
-    private function validateImageDimensions(string $filePath): void
+    private function validateImageDimensions(string $filePath, int $expectedSize): void
     {
-        [$pathForInspection, $cleanup] = $this->prepareImagePathForInspection($filePath);
+        [$pathForInspection, $cleanup] = $this->prepareImagePathForInspection($filePath, $expectedSize);
 
         try {
             $dimensions = getimagesize($pathForInspection);
@@ -654,7 +648,7 @@ trait UploadProcessorValidationConcern
         $this->validateFileType($fileType);
         $this->validateContentTypeIntegrity($filePath, $fileType, $extension);
         if ($this->isImage($fileType)) {
-            $this->validateImageDimensions($filePath);
+            $this->validateImageDimensions($filePath, $actualSize);
         }
 
         return $fileType;
